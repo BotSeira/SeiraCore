@@ -181,6 +181,8 @@ public final class ReplayCommandHandler {
             }
         }
 
+        final String skin = UserSettingStore.getSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN);
+
         try (var _ = taskCoordinator.beginRequest(ctx, "Showcase Render", false)) {
             ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "正在获取谱面以及回放文件，请稍作等待喵..."));
             var resolved = targets.beatmap(ctx, target, remembered);
@@ -193,7 +195,7 @@ public final class ReplayCommandHandler {
                 scoreTargets = ids.toArray(String[]::new);
 
             }
-            var task = OstellaApi.createReplayShowcaseTask(resolved.beatmapId(), scoreTargets, upload);
+            var task = OstellaApi.createReplayShowcaseTask(resolved.beatmapId(), scoreTargets, upload, skin);
             history.remember(ctx, resolved);
             videoRenderRecord.updateRenderTask(ctx.senderUserId(), task.taskId());
             ctx.sendReply(replyFactory.replayMessage(ctx, task));

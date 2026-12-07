@@ -604,7 +604,7 @@ public class OstellaApi {
     }
 
     public static ReplayTaskInfo createBeatmapPreviewTask(long beatmapId, String mods, TimeDurationParser.TimeRange range,
-                                                          QqUploadRequest qqUpload) {
+                                                          QqUploadRequest qqUpload, String skin) {
         JsonObject body = new JsonObject();
         if (mods != null && !mods.isBlank()) {
             body.addProperty("mods", mods);
@@ -620,7 +620,7 @@ public class OstellaApi {
         }
 
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/preview/" + beatmapId + rangeQuery))
+                .uri(URI.create(ENDPOINT + "/replays/renders/preview/" + beatmapId + rangeQuery + "&skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
@@ -628,7 +628,7 @@ public class OstellaApi {
     }
 
     public static ReplayTaskInfo createReplayShowcaseTask(long beatmapId, String[] scoreTargets,
-                                                          QqUploadRequest qqUpload) {
+                                                          QqUploadRequest qqUpload, String skin) {
         scoreTargets = scoreTargets == null ? new String[0] : scoreTargets;
 
         if (scoreTargets.length == 0) {
@@ -640,7 +640,7 @@ public class OstellaApi {
             body.add("qqUpload", GSON.toJsonTree(qqUpload));
         }
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/showcase/" + beatmapId))
+                .uri(URI.create(ENDPOINT + "/replays/renders/showcase/" + beatmapId + "?skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();

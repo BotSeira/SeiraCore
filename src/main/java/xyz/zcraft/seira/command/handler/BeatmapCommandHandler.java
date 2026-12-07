@@ -14,6 +14,7 @@ import xyz.zcraft.seira.command.parse.TargetInput;
 import xyz.zcraft.seira.command.parse.TargetResolver;
 import xyz.zcraft.seira.command.reply.CommandUsage;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
+import xyz.zcraft.seira.db.UserSettingStore;
 import xyz.zcraft.seira.util.TimeDurationParser;
 
 import java.util.List;
@@ -134,11 +135,13 @@ public final class BeatmapCommandHandler {
             }
         }
 
+        final String skin = UserSettingStore.getSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN);
+
         try (var _ = taskCoordinator.beginRequest(ctx, "Beatmap Preview Render")) {
             ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "正在获取谱面以及回放文件，请稍作等待喵..."));
             var qqUpload = taskCoordinator.createVideoUploadRequest(ctx);
             var ids = targets.beatmap(ctx, target, remembered);
-            var task = OstellaApi.createBeatmapPreviewTask(ids.beatmapId(), mods, range, qqUpload);
+            var task = OstellaApi.createBeatmapPreviewTask(ids.beatmapId(), mods, range, qqUpload, skin);
             history.remember(ctx, ids);
             videoRenderRecord.updateRenderTask(ctx.senderUserId(), task.taskId());
             ctx.sendReply(replyFactory.replayMessage(ctx, task));
