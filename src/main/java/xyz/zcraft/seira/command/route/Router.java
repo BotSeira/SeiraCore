@@ -115,7 +115,8 @@ public class Router {
                 resolver, targetResolver, authHelper, taskCoordinator, replyFactory, this::getAvatar
         );
         ReplayCommandHandler replayCommands = new ReplayCommandHandler(
-                resolver, targetResolver, history, taskCoordinator, replyFactory, videoRenderRecord, replayResults, admins::isAdmin
+                resolver, targetResolver, history, taskCoordinator, replyFactory, videoRenderRecord, replayResults, admins::isAdmin,
+                interactionHandler
         );
         GeneralCommandHandler generalCommands = new GeneralCommandHandler(
                 messageSender, taskCoordinator, replyFactory, resolver, targetResolver, history, admins::isAdmin
@@ -234,6 +235,7 @@ public class Router {
                 .register(scoreCommands::handleSnapshot, "snap", "snapshot")
                 .register(scoreCommands::handleReplayClip, "rep")
                 .register(replayCommands::handleReplayRender, "r")
+                .register(replayCommands::handleReplaySkins, "rskin")
                 .register(replayCommands::handleShowcaseRender, "rsc")
                 .register(beatmapCommands::handleBeatmapset, "ms")
                 .register(beatmapCommands::handleSearchSet, "sms")

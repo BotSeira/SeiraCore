@@ -3,15 +3,13 @@ package xyz.zcraft.seira.command.handler;
 import xyz.zcraft.seira.api.OstellaApi;
 import xyz.zcraft.seira.api.data.VideoRenderRecord;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
-import xyz.zcraft.seira.command.Context;
-import xyz.zcraft.seira.command.ReplayResultStore;
-import xyz.zcraft.seira.command.TargetHistory;
-import xyz.zcraft.seira.command.TaskCoordinator;
+import xyz.zcraft.seira.command.*;
 import xyz.zcraft.seira.command.parse.Resolver;
 import xyz.zcraft.seira.command.parse.TargetInput;
 import xyz.zcraft.seira.command.parse.TargetResolver;
 import xyz.zcraft.seira.command.reply.CommandUsage;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
+import xyz.zcraft.seira.db.UserSettingStore;
 import xyz.zcraft.seira.util.TimeDurationParser;
 
 import java.util.Objects;
@@ -19,6 +17,7 @@ import java.util.UUID;
 import java.util.function.Predicate;
 
 import static xyz.zcraft.seira.command.reply.ReplyFactory.at;
+import static xyz.zcraft.seira.command.reply.ReplyFactory.cmd;
 
 public final class ReplayCommandHandler {
     private final Resolver resolver;
@@ -29,6 +28,7 @@ public final class ReplayCommandHandler {
     private final VideoRenderRecord videoRenderRecord;
     private final ReplayResultStore replayResults;
     private final Predicate<String> adminAuthorizer;
+    private final InteractionHandler interactionHandler;
 
     public ReplayCommandHandler(
             Resolver resolver,
@@ -38,7 +38,7 @@ public final class ReplayCommandHandler {
             ReplyFactory replyFactory,
             VideoRenderRecord videoRenderRecord,
             ReplayResultStore replayResults,
-            Predicate<String> adminAuthorizer
+            Predicate<String> adminAuthorizer, InteractionHandler interactionHandler
     ) {
         this.resolver = resolver;
         this.targets = targets;
@@ -48,6 +48,39 @@ public final class ReplayCommandHandler {
         this.videoRenderRecord = videoRenderRecord;
         this.replayResults = replayResults;
         this.adminAuthorizer = adminAuthorizer;
+        this.interactionHandler = interactionHandler;
+    }
+
+    public void handleReplaySkins(Context ctx) {
+        final var skins = OstellaApi.listReplaySkins()
+                .stream()
+                .filter(s -> !"default".equals(s))
+                .sorted()
+                .toList();
+
+        final String current = UserSettingStore.getSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN);
+
+        if (ctx.argumentCount() == 0) {
+            StringBuilder sb = new StringBuilder(at(ctx) + "回放渲染皮肤设置:" + "\n > 当前皮肤: `" + current + "`" + "\n> 当前可用皮肤: \n");
+            sb.append("> %s\n".formatted(cmd("/rskin #0", "#0 - default")));
+            for (int i = 0; i < skins.size(); i++) {
+                final int id = i + 1;
+                sb.append("> %s\n".formatted(cmd("/rskin #" + id, "#%d - %s".formatted(id, skins.get(i)))));
+            }
+            ctx.sendReply(sb.toString());
+        } else if (ctx.argumentCount() == 1 && ctx.argument(0).matches("^#\\d+$")) {
+            final int id = Integer.parseInt(ctx.argument(0).substring(1));
+            if (skins.size() < id || id < 0) {
+                ctx.sendReply(at(ctx) + "未找到指定的皮肤喵。");
+                return;
+            }
+
+            final String target = (id == 0 ? "default" : skins.get(id - 1));
+
+            UserSettingStore.setSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN, target);
+
+            ctx.sendReply(at(ctx) + "已将你的回放渲染皮肤设置为 `%s` 喵。".formatted(target));
+        }
     }
 
     public void handleReplayRender(Context ctx) {
@@ -71,11 +104,13 @@ public final class ReplayCommandHandler {
             }
         }
 
+        final String skin = UserSettingStore.getSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN);
+
         try (var _ = taskCoordinator.beginRequest(ctx, "Score Render", false)) {
             ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "正在获取谱面以及回放文件，请稍作等待喵..."));
             var ids = targets.score(ctx, target, remembered);
             var upload = taskCoordinator.createVideoUploadRequest(ctx);
-            var task = OstellaApi.createReplayRenderTask(ids.scoreId(), range, upload);
+            var task = OstellaApi.createReplayRenderTask(ids.scoreId(), range, upload, skin);
             history.remember(ctx, ids);
             videoRenderRecord.updateRenderTask(ctx.senderUserId(), task.taskId());
             ctx.sendReply(replyFactory.replayMessage(ctx, task));

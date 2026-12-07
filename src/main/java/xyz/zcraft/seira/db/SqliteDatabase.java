@@ -32,6 +32,7 @@ public class SqliteDatabase {
                 try (Connection connection = openConnection(createdUrl)) {
                     connection.setAutoCommit(false);
                     UserDataStore.createTablesIfNeeded(connection);
+                    UserSettingStore.createTablesIfNeeded(connection);
                     RankGuessRecordStore.createTablesIfNeeded(connection);
                     NoticeTrackerStore.createTablesIfNeeded(connection);
                     McServerStore.createTablesIfNeeded(connection);

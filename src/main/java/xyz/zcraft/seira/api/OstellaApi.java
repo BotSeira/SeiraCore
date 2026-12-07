@@ -23,9 +23,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.LinkedList;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 public class OstellaApi {
     private static final String OSU_AUTHORIZATION_HEADER = "X-Osu-Authorization";
@@ -658,13 +656,17 @@ public class OstellaApi {
 
     public static ReplayTaskInfo createReplayRenderTask(String scoreId,
                                                         TimeDurationParser.TimeRange timeRange,
-                                                        QqUploadRequest qqUpload) {
+                                                        QqUploadRequest qqUpload, String skin) {
         if (timeRange == null) {
             timeRange = getScoreHighlight(scoreId, 5);
         }
 
+        if (skin == null) skin = "default";
+
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId + "?" + timeRange.toQueryString()))
+                .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId + "?"
+                        + timeRange.toQueryString()
+                        + "&skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
                 .header("Content-Type", "application/json")
                 .POST(renderRequestBody(qqUpload))
                 .build();
@@ -1121,6 +1123,36 @@ public class OstellaApi {
             }
 
             return users;
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
+    public static Set<String> listReplaySkins() {
+        try {
+            HttpRequest request = requestBuilder()
+                    .uri(URI.create(ENDPOINT + "/replays/skins"))
+                    .timeout(Duration.ofSeconds(5))
+                    .header("Content-Type", "application/json")
+                    .GET()
+                    .build();
+
+            final HttpResponse<String> send = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (send.statusCode() != 200) {
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取皮肤失败");
+            }
+
+            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
+            ApiUtil.ensureApiSuccess(r, "获取皮肤失败");
+            final JsonArray data = r.getData().getAsJsonObject().get("skins").getAsJsonArray();
+
+            Set<String> skins = new HashSet<>();
+            for (JsonElement datum : data) {
+                skins.add(datum.getAsString());
+            }
+
+            return skins;
         } catch (IOException | InterruptedException e) {
             throw requestFailure(e);
         }
