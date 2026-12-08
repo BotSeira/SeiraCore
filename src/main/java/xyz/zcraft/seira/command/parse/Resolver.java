@@ -33,7 +33,7 @@ public final class Resolver {
     private static final Pattern QQ_MEME_ALT = Pattern.compile(
             "<faceType=4,faceId=\"\",ext=\"([^\"]+)\">", Pattern.CASE_INSENSITIVE
     );
-    private static final List<String> TO_ADD_SPACE = List.of("🔥");
+    private static final List<String> TO_ADD_SPACE = List.of("🔥", "?");
     private final java.util.function.Function<String, Long> boundUid;
 
     public Resolver() {
@@ -106,10 +106,6 @@ public final class Resolver {
             return "ux";
         } else if (looksLikeMention(rawContent.trim())) {
             return "ux " + rawContent.replace(" ", "_");
-        }
-
-        if (rawContent.trim().startsWith("?")) {
-            return "? " + rawContent.trim().substring(1);
         }
 
         // Add surrounding space to <@> before expanding compact commands so /bp5<@...> is recognized.
