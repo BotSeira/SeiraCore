@@ -108,7 +108,7 @@ public final class Resolver {
         }
 
         if (rawContent.trim().startsWith("?")) {
-            return "roll " + rawContent.trim().substring(1);
+            return "? " + rawContent.trim().substring(1);
         }
 
         // Add surrounding space to <@> before expanding compact commands so /bp5<@...> is recognized.

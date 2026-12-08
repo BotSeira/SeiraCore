@@ -247,7 +247,7 @@ public class Router {
                 .register(generalCommands::handleLuck, "luck")
                 .register(whatIfCommands::handleWhatIf, "whatif")
                 .register(addPpCommands::handleAddPp, "addpp")
-                .register(generalCommands::handleRoll, "roll")
+                .register(generalCommands::handleRoll, "roll", "?")
                 .register(replayCommands::handleRenderStat, "rstat")
                 .register(replayCommands::handleRenderGet, "rget")
                 .register(replayCommands::handleRenderCancel, "rcancel")
