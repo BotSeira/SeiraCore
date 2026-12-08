@@ -107,6 +107,10 @@ public final class Resolver {
             return "ux " + rawContent.replace(" ", "_");
         }
 
+        if (rawContent.trim().startsWith("?")) {
+            return "roll " + rawContent.trim().substring(1);
+        }
+
         // Add surrounding space to <@> before expanding compact commands so /bp5<@...> is recognized.
         rawContent = Patterns.QQ_INLINE_AT_PATTERN.matcher(rawContent).replaceAll(r -> " " + r.group() + " ");
 
