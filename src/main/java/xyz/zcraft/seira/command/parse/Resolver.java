@@ -167,7 +167,7 @@ public final class Resolver {
 
         for (String s : TO_ADD_SPACE) {
             if (rawContent.startsWith(s)) {
-                rawContent = rawContent.replaceFirst(s, s + " ");
+                rawContent = s + " " + rawContent.substring(s.length());
                 break;
             }
         }
