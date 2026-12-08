@@ -14,6 +14,7 @@ import xyz.zcraft.seira.data.SendResult;
 import xyz.zcraft.seira.data.UploadedImage;
 import xyz.zcraft.seira.db.RankGuessRecordStore;
 import xyz.zcraft.seira.db.UserDataStore;
+import xyz.zcraft.seira.db.UserSettingStore;
 import xyz.zcraft.seira.rankguess.HintUtil;
 import xyz.zcraft.seira.rankguess.RankGuessGame;
 import xyz.zcraft.seira.rankguess.RankGuessGameService;
@@ -447,6 +448,9 @@ public final class RankGuessCommandHandler {
         }
 
         boolean activated = false;
+
+        final String skin = UserSettingStore.getSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN);
+
         try (var _ = taskCoordinator.beginRequest(ctx, "Rank Guess Render", false)) {
             final PendingMessage message = PendingMessage.ofMarkdownRaw(at(ctx) + RandomReply.loading());
             final boolean activeMessageEnabled = ctx.sendMessage(message).success();
@@ -486,7 +490,7 @@ public final class RankGuessCommandHandler {
             ctx.sendReply(PendingMessage.ofMarkdownRaw(content));
 
             var renderTask = OstellaApi.createObscuredReplayRenderTask(
-                    round.scoreId(), taskCoordinator.createVideoUploadRequest(ctx)
+                    round.scoreId(), taskCoordinator.createVideoUploadRequest(ctx), skin
             );
 
             var warning = SCHEDULER.schedule(

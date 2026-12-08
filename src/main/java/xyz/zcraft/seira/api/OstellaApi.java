@@ -499,12 +499,7 @@ public class OstellaApi {
         }
     }
 
-    @SuppressWarnings("unused")
-    public static ReplayTaskInfo createObscuredReplayRenderTask(long scoreId) {
-        return createObscuredReplayRenderTask(scoreId, null);
-    }
-
-    public static ReplayTaskInfo createObscuredReplayRenderTask(long scoreId, QqUploadRequest qqUpload) {
+    public static ReplayTaskInfo createObscuredReplayRenderTask(long scoreId, QqUploadRequest qqUpload, String skinName) {
         if (scoreId <= 0) {
             throw new IllegalArgumentException("成绩ID必须为正整数");
         }
@@ -512,7 +507,8 @@ public class OstellaApi {
         TimeDurationParser.TimeRange timeRange = getScoreHighlight(scoreId, 10);
         HttpRequest request = requestBuilder()
                 .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId
-                        + "?obscured=true" + timeRange.toQueryString()))
+                        + "?obscured=true" + timeRange.toQueryString()
+                        + "&skin=" + URLEncoder.encode(skinName, StandardCharsets.UTF_8)))
                 .header("Content-Type", "application/json")
                 .POST(renderRequestBody(qqUpload))
                 .build();
