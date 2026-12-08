@@ -21,6 +21,9 @@ public class ApiUtil {
                     JsonObject data = root.getAsJsonObject("data");
                     errorCode = readCodeFromJsonObject(data);
                 }
+                if (root.has("message") && root.get("message").isJsonPrimitive()) {
+                    message += "(" + root.get("message").getAsString() + ")";
+                }
                 if (errorCode == null) {
                     errorCode = readCodeFromJsonObject(root);
                 }
@@ -28,9 +31,9 @@ public class ApiUtil {
         } catch (Exception ignored) {
         }
 
-        if (statusCode == 500) {
-            message += "(" + (errorCode == null ? "未知错误码" : errorCode) + " / HTTP " + statusCode + " / 发生了一个内部错误)";
-        }
+//        if (statusCode == 500) {
+//            message += "(" + (errorCode == null ? "未知错误码" : errorCode) + " / HTTP " + statusCode + " / 发生了一个内部错误)";
+//        }
 
         return new ApiRequestException(errorCode, message, responseBody);
     }
