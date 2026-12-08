@@ -45,7 +45,10 @@ public final class CommandParser {
         return parts.toArray(String[]::new);
     }
 
-    public ParseResult parse(String rawContent, String senderUserId, String groupId, String messageId, String senderNickname, String memberRole) {
+    public ParseResult parse(
+            String rawContent, String senderUserId, String groupId, String messageId,
+            String senderNickname, String senderGroupNickname, String memberRole
+    ) {
         if (rawContent == null) {
             return ParseResult.ignored();
         }
@@ -58,7 +61,7 @@ public final class CommandParser {
 
         String normalized = rawContent.trim();
         if (!normalized.startsWith(PREFIX)) {
-            return ParseResult.text(new Context(senderNickname, senderUserId, groupId, messageId, null, null, rawContent, null, permissionLevel));
+            return ParseResult.text(new Context(senderGroupNickname, senderNickname, senderUserId, groupId, messageId, null, null, rawContent, null, permissionLevel));
         }
 
         String body = normalized.substring(PREFIX.length()).trim();
@@ -77,7 +80,7 @@ public final class CommandParser {
         String query = bodyRaw.length() > command.length() ? bodyRaw.substring(command.length()).trim() : "";
         String[] args = Arrays.copyOfRange(parts, 1, parts.length);
 
-        return ParseResult.parsed(new Context(senderNickname, senderUserId, groupId, messageId, command, args, rawContent, query, permissionLevel));
+        return ParseResult.parsed(new Context(senderGroupNickname, senderNickname, senderUserId, groupId, messageId, command, args, rawContent, query, permissionLevel));
     }
 
     public record ParseResult(Status status, Context context) {

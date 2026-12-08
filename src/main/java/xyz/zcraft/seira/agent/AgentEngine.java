@@ -113,7 +113,7 @@ public final class AgentEngine implements AutoCloseable {
             String osuUsername = uid == null ? null : UserDataStore.findUsername(uid).orElse(null);
             users.add(new AgentInput.User(participants.get(openId), nickname, uid, osuUsername));
         }
-        return new AgentInput.UserMessage(alias, message.senderName(), time, message.ref(), normalized.toString(),
+        return new AgentInput.UserMessage(alias, message.senderName(), message.senderNick(), time, message.ref(), normalized.toString(),
                 List.copyOf(users), message.attachments());
     }
 
@@ -395,7 +395,7 @@ public final class AgentEngine implements AutoCloseable {
     }
 
     public record Message(
-            String id, String senderId, String senderName, String text, String ref,
+            String id, String senderId, String senderName, String senderNick, String text, String ref,
             List<Attachment> attachments, long timestamp, Consumer<PendingMessage> reply) {
         public Message {
             attachments = attachments == null ? List.of() : List.copyOf(attachments);

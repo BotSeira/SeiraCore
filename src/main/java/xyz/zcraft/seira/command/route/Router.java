@@ -315,7 +315,7 @@ public class Router {
             String userId, String messageId, String rawContent,
             String msgIdx, List<Attachment> attachments, List<MsgElem> msgElems
     ) {
-        handleMessageReceived(userId, null, userId, messageId, rawContent, false, msgIdx, attachments, msgElems, null, null);
+        handleMessageReceived(userId, null, userId, messageId, rawContent, false, msgIdx, attachments, msgElems, null, null, null);
     }
 
     public void rememberMentionNames(String groupId, java.util.Map<String, String> names) {
@@ -326,22 +326,27 @@ public class Router {
             String groupId, String senderUserId,
             String messageId, String rawContent,
             String msgIdx, List<Attachment> attachments,
-            List<MsgElem> msgElems, String nickname, String memberRole
+            List<MsgElem> msgElems, String nickname, String groupNickname,
+            String memberRole
     ) {
-        handleMessageReceived(groupId, groupId, senderUserId, messageId, rawContent, true, msgIdx, attachments, msgElems, nickname, memberRole);
+        handleMessageReceived(
+                groupId, groupId, senderUserId, messageId,
+                rawContent, true, msgIdx, attachments, msgElems,
+                nickname, groupNickname, memberRole
+        );
     }
 
     private void handleMessageReceived(
             String targetId, String groupId, String userId, String messageId, String rawContent,
             boolean groupMessage, String msgIdx, List<Attachment> attachments, List<MsgElem> msgElems,
-            String nickname, String memberRole
+            String nickname, String groupNickname, String memberRole
     ) {
         AtomicInteger messageSeqCounter = new AtomicInteger(1);
         try {
             final boolean group = groupMessage && groupId != null && !groupId.isBlank();
             if (group && userId != null && !userId.isBlank()) {
                 UserDataStore.upsertGroupMember(groupId, userId);
-                mcMessageService.tryForwardMessage(groupId, nickname, Resolver.parseQqMeme(rawContent));
+                mcMessageService.tryForwardMessage(groupId, groupNickname, Resolver.parseQqMeme(rawContent));
             }
 
             rawContent = rawContent == null ? "" : rawContent.trim();
@@ -378,7 +383,7 @@ public class Router {
             }
 
             CommandParser.ParseResult parseResult = commandParser.parse(
-                    rawContent, userId, groupId, messageId, nickname, memberRole
+                    rawContent, userId, groupId, messageId, nickname, groupNickname, memberRole
             );
 
             if (parseResult.status() == CommandParser.ParseResult.Status.IGNORED) {
@@ -388,7 +393,7 @@ public class Router {
             final boolean activatedAi = aiChatHandler.enabled(groupId);
 
             if (group && activatedAi && !(beingAt && parseResult.status() == CommandParser.ParseResult.Status.TEXT)) {
-                aiChatHandler.recordHistory(groupId, messageId, userId, nickname, msgToRecord, attachments, msgElems);
+                aiChatHandler.recordHistory(groupId, messageId, userId, nickname, groupNickname, msgToRecord, attachments, msgElems);
                 legacyAiChatHandler.recordHistory(groupId, nickname, userId, msgToRecord);
             }
 

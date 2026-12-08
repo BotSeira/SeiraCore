@@ -56,7 +56,7 @@ interface AgentInput {
     record UserHistory(UserMessage message) implements History {
     }
 
-    record UserMessage(String id, String name, String time, String quote, String text,
+    record UserMessage(String id, String name, String nick, String time, String quote, String text,
                        List<User> users, List<Attachment> attachments) implements AgentInput {
         List<Attachment> images() {
             return attachments.stream()
@@ -141,6 +141,7 @@ interface AgentInput {
             var metadata = new JsonObject();
             metadata.addProperty("id", message.id());
             metadata.addProperty("name", message.name());
+            metadata.addProperty("nick", message.nick());
             metadata.addProperty("time", message.time());
             metadata.addProperty("quote", message.quote());
             metadata.addProperty("text", message.text());

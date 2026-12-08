@@ -164,6 +164,7 @@ public final class AgentChatHandler implements AutoCloseable {
                             ctx.messageId(),
                             ctx.senderUserId(),
                             ctx.senderNickname(),
+                            ctx.senderGroupNickname(),
                             text,
                             getRefContent(elements),
                             collectAttachments(attachments, elements),
@@ -178,14 +179,14 @@ public final class AgentChatHandler implements AutoCloseable {
         }
     }
 
-    public void recordHistory(String groupId, String messageId, String senderId, String nickname,
+    public void recordHistory(String groupId, String messageId, String senderId, String nickname, String groupNickname,
                               String text, List<Attachment> attachments, List<MsgElem> elements) {
         if (groupId == null || senderId == null || !enabled(groupId)) return;
 
 //        var att = collectAttachments(attachments, elements);
         if (text == null || text.isBlank()) return;
 
-        engine.accept(groupId, new AgentEngine.Message(messageId, senderId, nickname,
+        engine.accept(groupId, new AgentEngine.Message(messageId, senderId, nickname, groupNickname,
                 text, getRefContent(elements), List.of(), System.currentTimeMillis(), null));
     }
 

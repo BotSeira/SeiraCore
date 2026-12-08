@@ -231,9 +231,10 @@ public class WSClient extends WebSocketClient {
                 ? data.get("content").getAsString()
                 : "";
         String msgId = data.get("id").getAsString();
+        String groupId = data.get("group_openid").getAsString();
         JsonObject author = data.get("author").getAsJsonObject();
         String openId = author.get("member_openid").getAsString();
-        String groupId = data.get("group_openid").getAsString();
+        String memberNickname = author.get("member_nickname").getAsString();
         String username = author.get("username").getAsString();
         String memberRole = author.get("member_role").getAsString(); // owner admin member
 
@@ -284,7 +285,7 @@ public class WSClient extends WebSocketClient {
         }
 
         router.rememberMentionNames(groupId, mentions);
-        router.onGroupMessageReceived(groupId, openId, msgId, content, msgIdx, attachments, msgElemList, username, memberRole);
+        router.onGroupMessageReceived(groupId, openId, msgId, content, msgIdx, attachments, msgElemList, username, memberNickname, memberRole);
     }
 
     private Map<String, String> parseMentions(JsonObject data) {
