@@ -167,10 +167,11 @@ public final class GeneralCommandHandler {
         final String input = ctx.query().trim();
         final String result;
 
-        Matcher matcher = Pattern.compile("(.+?)不\\1").matcher(input);
-
-        if (matcher.find()) {
+        Matcher matcher;
+        if ((matcher = Pattern.compile("(.+?)不\\1").matcher(input)).find()) {
             result = matcher.replaceFirst(roll("", "不") + "$1");
+        } else if ((matcher = Pattern.compile("有(?:没有|无)").matcher(input)).find()) {
+            result = matcher.replaceFirst(roll("有", "没有"));
         } else {
             String body = input.startsWith("是") ? input.substring(1) : input;
             String[] options = body.split("还是", -1);
