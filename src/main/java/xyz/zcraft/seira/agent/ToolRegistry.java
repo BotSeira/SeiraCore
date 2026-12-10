@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 public final class ToolRegistry implements AutoCloseable {
@@ -29,13 +30,17 @@ public final class ToolRegistry implements AutoCloseable {
     private final FileUploader fileUploader;
     private volatile Map<String, Tool> tools = Map.of();
     private Set<String> configuredNames = Set.of();
+    @Getter
+    private final Function<String, String> avatarProvider;
+
 
     public ToolRegistry(Predicate<String> administrator, Predicate<String> conversationAllowed,
-                        TokenManager tokenManager, FileUploader fileUploader) {
+                        TokenManager tokenManager, FileUploader fileUploader, Function<String, String> avatarProvider) {
         this.administrator = administrator;
         this.conversationAllowed = conversationAllowed;
         this.tokenManager = tokenManager;
         this.fileUploader = fileUploader;
+        this.avatarProvider = avatarProvider;
     }
 
     public static JsonArray definitions(Map<String, Tool> snapshot) {

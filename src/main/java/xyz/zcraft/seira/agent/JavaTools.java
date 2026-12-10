@@ -26,6 +26,7 @@ class JavaTools {
     static void register(ToolRegistry registry, AgentConfig config) {
         registerImageTools(registry, config);
         registerGroupTools(registry);
+        registerUserTools(registry);
         registerFileTools(registry);
         registerMessageCardTool(registry);
         registerBalanceTool(registry, config);
@@ -317,6 +318,45 @@ class JavaTools {
                     var result = QQApi.removeGroupMember(registry.getTokenManager().getToken(), groupId, openIds);
 
                     return GSON.toJsonTree(Map.of("remove_members_result", result));
+                })
+        );
+    }
+
+    private static void registerUserTools(ToolRegistry registry) {
+        registry.register(new ToolRegistry.Tool(
+                "get_user_avatar_url",
+                "获取单个或多个用户员的头像URL。",
+                ToolSchema.object()
+                        .property("user", ToolSchema.string().description("群内发送者标识，例如 u1"))
+                        .property("users", ToolSchema.array(ToolSchema.string()).description("群内发送者标识列表，例如 [u3, u4, u8]"))
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (arguments, context) -> {
+                    Set<String> aliases = new HashSet<>();
+                    if (arguments.has("users") && arguments.get("users").isJsonArray()) {
+                        JsonArray users = arguments.get("users").getAsJsonArray();
+                        users.forEach(e -> aliases.add(e.getAsString()));
+                    }
+                    if (arguments.has("user") && arguments.get("user").isJsonPrimitive()) {
+                        String alias = arguments.get("user").getAsString();
+                        aliases.add(alias);
+                    }
+
+                    JsonObject result = new JsonObject();
+
+                    aliases.forEach(alias -> {
+                        String openId = context.aliases().entrySet().stream()
+                                .filter(e -> e.getValue().equals(alias))
+                                .map(Map.Entry::getKey)
+                                .findFirst()
+                                .orElseThrow(IllegalArgumentException::new);
+
+                        result.addProperty(alias, registry.getAvatarProvider().apply(openId));
+                    });
+
+                    return result;
                 })
         );
     }

@@ -64,6 +64,7 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
     private final ShutdownRequest shutdownRequest = new ShutdownRequest(this::prepareStop, this::stop, Duration.ofSeconds(10));
     private final InteractionHandler interactionHandler;
     private volatile Thread runnerThread;
+    private final RuntimeConfig runtimeConfig;
 
     public QQBot(
             RuntimeConfig runtimeConfig,
@@ -75,6 +76,7 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
             McMessageService mcMessageService
     ) {
         LOG.info("Initializing QQBot");
+        this.runtimeConfig = runtimeConfig;
         AppConfig config = runtimeConfig.current();
         this.startupConfig = config;
         this.executors = executors;
@@ -135,7 +137,8 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
                 config.asteroid(),
                 group -> QQApi.getGroupBotState(tokenManager.getToken(), group),
                 (groupId, url, fileName) -> QQApi.uploadGroupFileByParts(tokenManager.getToken(), groupId, url, fileName),
-                tokenManager
+                tokenManager,
+                this::getAvatar
         );
 
         this.attachmentHandler = new AttachmentHandler(executors.attachmentDownloads());
@@ -169,6 +172,10 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
                 mcMessageService,
                 group -> QQApi.getGroupBotState(tokenManager.getToken(), group)
         );
+    }
+
+    private String getAvatar(String openId) {
+        return QQApi.getAvatarUrl(runtimeConfig.current().qq().appId(), openId);
     }
 
     public void start() {

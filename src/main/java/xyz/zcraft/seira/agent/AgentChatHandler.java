@@ -39,9 +39,9 @@ public final class AgentChatHandler implements AutoCloseable {
             Predicate<String> administrator, AgentConfig conf, Function<String, String> osuToken,
             OstellaConfig ostella, AsteroidConfig asteroid, Function<String, GroupBotState> botStateGetter,
             FileUploader groupFileUploader,
-            TokenManager tokenManager) {
+            TokenManager tokenManager, Function<String, String> avatarProvider) {
         this.administrator = administrator;
-        tools = new ToolRegistry(administrator, this::enabled, tokenManager, groupFileUploader);
+        tools = new ToolRegistry(administrator, this::enabled, tokenManager, groupFileUploader, avatarProvider);
         this.botStateGetter = botStateGetter;
 
         try {
