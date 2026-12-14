@@ -30,6 +30,7 @@ public class ApiRequestException extends RuntimeException {
 
             case ILLEGAL_ARGUMENT -> "请求参数不合法，请检查指令参数格式喵";
             case UNAUTHORIZED -> "缺少用户凭据，请重新绑定喵";
+            case NOT_SCORE_OWNER -> "你不是此成绩的所有者喵";
 
             case BEATMAP_FETCH_FAILED -> "获取谱面数据失败，请稍后重试喵";
             case BEATMAPSET_FETCH_FAILED -> "获取谱面集数据失败，请稍后重试喵";

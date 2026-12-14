@@ -221,7 +221,8 @@ public class WSClient extends WebSocketClient {
 
         attachmentHandler.handleAttachments(
                 attachmentList,
-                (s) -> router.sendAttachmentUploadMessage(openId, msgId, s)
+                (s) -> router.sendAttachmentUploadMessage(openId, msgId, s),
+                openId
         );
     }
 

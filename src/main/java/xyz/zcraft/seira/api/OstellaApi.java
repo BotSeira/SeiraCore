@@ -343,6 +343,49 @@ public class OstellaApi {
         }
     }
 
+    public static Score getScoreRaw(long id) {
+        try {
+            var builder = requestBuilder()
+                    .uri(URI.create(ENDPOINT + "/scores/" + id))
+                    .header("Accept", "application/json");
+
+            final HttpResponse<String> send = CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+
+            if (send.statusCode() != 200) {
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取成绩失败");
+            }
+
+            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
+            ApiUtil.ensureApiSuccess(r, "获取成绩失败");
+            final JsonObject data = r.getData().getAsJsonObject();
+
+            return GSON.fromJson(data, Score.class);
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
+    public static void removeScore(long scoreId, Long userId) {
+        try {
+            var builder = requestBuilder()
+                    .uri(URI.create(ENDPOINT + "/scores/" + scoreId + (userId != null ? "?user=" + userId : "")))
+                    .header("Accept", "application/json")
+                    .DELETE();
+
+            final HttpResponse<String> send = CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+
+            if (send.statusCode() != 200) {
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "删除成绩失败");
+            }
+
+            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
+            ApiUtil.ensureApiSuccess(r, "删除成绩失败");
+            final JsonObject data = r.getData().getAsJsonObject();
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
     public static Response<Base64Bytes> getScoreResponse(String scoreId) {
         return getBase64BytesResponse("/scores/" + scoreId, "获取成绩失败", null);
     }
@@ -700,9 +743,6 @@ public class OstellaApi {
         }
     }
 
-    /**
-     * 每个查找方法只请求一个接口；目标类型转换和记忆由指令处理方法决定。
-     */
     public static long lookupBeatmapInSet(long setId, long index, String auth) {
         return lookupTargetData("/beatmaps/lookup?ms=" + setId + "&i=" + index, auth, "查找谱面失败")
                 .get("beatmap_id").getAsLong();
@@ -1153,10 +1193,10 @@ public class OstellaApi {
         }
     }
 
-    public static ReplayUploadInfo uploadReplay(byte[] replayBytes) {
+    public static ReplayUploadInfo uploadReplay(byte[] replayBytes, Long userId) {
         try {
             HttpRequest request = requestBuilder()
-                    .uri(URI.create(ENDPOINT + "/replays/upload"))
+                    .uri(URI.create(ENDPOINT + "/replays/upload" + (userId != null ? "?user=" + userId : "")))
                     .POST(HttpRequest.BodyPublishers.ofByteArray(replayBytes))
                     .build();
 

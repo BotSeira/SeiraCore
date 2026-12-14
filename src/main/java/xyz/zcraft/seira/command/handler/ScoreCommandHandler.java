@@ -594,6 +594,22 @@ public final class ScoreCommandHandler {
         }
     }
 
+    public void handleRemoveScore(Context ctx) {
+        String usage = CommandUsage.DEL;
+
+        if (ctx.argumentCount() != 1 || !ctx.argument(0).matches("^\\d+$")) {
+            ctx.sendReply(at(ctx) + usage);
+        }
+
+        final long scoreId = Long.parseLong(ctx.argument(0));
+        final long userId = resolver.requireBind(ctx);
+
+        try (var _ = taskCoordinator.beginRequest(ctx, "Score")) {
+            OstellaApi.removeScore(scoreId, userId);
+            ctx.sendReply(at(ctx) + "已清除成绩 `%s` 的记录喵。".formatted(scoreId));
+        }
+    }
+
     private record ScoreListRequest(ScoreListRange range, String player, ScoreFilterArguments.ParseResult filters) {
     }
 
