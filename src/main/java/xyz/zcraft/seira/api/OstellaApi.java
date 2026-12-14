@@ -609,14 +609,13 @@ public class OstellaApi {
             body.add("qqUpload", GSON.toJsonTree(qqUpload));
         }
 
-        String rangeQuery = "?";
-
-        if (range != null) {
-            rangeQuery += range.toQueryString();
-        }
+        String rangeQuery = range == null
+                ? ""
+                : range == TimeDurationParser.TimeRange.ALL ? "&start=0" : range.toQueryString();
 
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/preview/" + beatmapId + rangeQuery + "&skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
+                .uri(URI.create(ENDPOINT + "/replays/renders/preview/" + beatmapId
+                        + "?skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8) + rangeQuery))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
