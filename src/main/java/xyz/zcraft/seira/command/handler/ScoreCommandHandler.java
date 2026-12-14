@@ -594,19 +594,34 @@ public final class ScoreCommandHandler {
         }
     }
 
+    public static long parseScoreId(String id) {
+        if (id.startsWith("loc")) {
+            id = "-" + id.substring(3);
+        }
+        return Long.parseLong(id);
+    }
+
+    public static String formatScoreId(long id) {
+        if (id == Long.MIN_VALUE || id == 0) {
+            throw new IllegalArgumentException("Invalid score ID: " + id);
+        }
+        return id < 0 ? "loc" + -id : String.valueOf(id);
+    }
+
     public void handleRemoveScore(Context ctx) {
         String usage = CommandUsage.DEL;
 
-        if (ctx.argumentCount() != 1 || !ctx.argument(0).matches("^\\d+$")) {
+        if (ctx.argumentCount() != 1 || !ctx.argument(0).matches("^(?:loc)?\\d+$")) {
             ctx.sendReply(at(ctx) + usage);
+            return;
         }
 
-        final long scoreId = Long.parseLong(ctx.argument(0));
+        final long scoreId = parseScoreId(ctx.argument(0));
         final long userId = resolver.requireBind(ctx);
 
         try (var _ = taskCoordinator.beginRequest(ctx, "Score")) {
             OstellaApi.removeScore(scoreId, userId);
-            ctx.sendReply(at(ctx) + "已清除成绩 `%s` 的记录喵。".formatted(scoreId));
+            ctx.sendReply(at(ctx) + "已清除成绩 `%s` 的记录喵。".formatted(formatScoreId(scoreId)));
         }
     }
 
