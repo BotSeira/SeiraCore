@@ -190,7 +190,7 @@ public final class AgentChatHandler implements AutoCloseable {
                 text, getRefContent(elements), List.of(), System.currentTimeMillis(), null));
     }
 
-    public void rememberNames(String groupId, java.util.Map<String, String> names) {
+    public void rememberNames(String groupId, Map<String, String> names) {
         if (enabled(groupId)) engine.rememberNames(groupId, names);
     }
 

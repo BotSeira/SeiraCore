@@ -320,12 +320,35 @@ class JavaTools {
                     return GSON.toJsonTree(Map.of("remove_members_result", result));
                 })
         );
+
+        registry.register(new ToolRegistry.Tool(
+                "get_group_announcement",
+                "获取当前群的群公告。",
+                ToolSchema.object()
+                        .property("cursor", ToolSchema.string().description("分页游标，首页传空"))
+                        .property("limit", ToolSchema.integer().description("单页数量，默认 10，最大 50"))
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (args, context) -> {
+                    String groupId = context.conversationId();
+                    if (groupId == null || groupId.isBlank()) {
+                        throw new IllegalArgumentException("Group context is required");
+                    }
+
+                    final String cursor = args.get("cursor").getAsString();
+                    final int limit = args.get("limit").getAsInt();
+
+                    return QQApi.getGroupAnnouncements(registry.getTokenManager().getToken(), groupId, cursor, limit);
+                })
+        );
     }
 
     private static void registerUserTools(ToolRegistry registry) {
         registry.register(new ToolRegistry.Tool(
                 "get_user_avatar_url",
-                "获取单个或多个用户员的头像URL。",
+                "获取单个或多个用户的头像URL。",
                 ToolSchema.object()
                         .property("user", ToolSchema.string().description("群内发送者标识，例如 u1"))
                         .property("users", ToolSchema.array(ToolSchema.string()).description("群内发送者标识列表，例如 [u3, u4, u8]"))
@@ -354,6 +377,38 @@ class JavaTools {
                                 .orElseThrow(IllegalArgumentException::new);
 
                         result.addProperty(alias, registry.getAvatarProvider().apply(openId));
+                    });
+
+                    return result;
+                })
+        );
+
+        registry.register(new ToolRegistry.Tool(
+                "parse_openid",
+                "将单个或多个用户的OpenID转化为用户标识。",
+                ToolSchema.object()
+                        .property("openId", ToolSchema.string().description("用户OpenID"))
+                        .property("openIds", ToolSchema.array(ToolSchema.string()).description("用户OpenID列表"))
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (arguments, context) -> {
+                    Set<String> openIds = new HashSet<>();
+                    if (arguments.has("openIds") && arguments.get("openIds").isJsonArray()) {
+                        JsonArray users = arguments.get("openIds").getAsJsonArray();
+                        users.forEach(e -> openIds.add(e.getAsString()));
+                    }
+                    if (arguments.has("openId") && arguments.get("openId").isJsonPrimitive()) {
+                        String openId = arguments.get("openId").getAsString();
+                        openIds.add(openId);
+                    }
+
+                    JsonObject result = new JsonObject();
+
+                    openIds.forEach(openId -> {
+                        String alias = context.aliases().computeIfAbsent(openId, ignored -> "u" + (context.aliases().size() + 1));
+                        result.addProperty(openId, alias);
                     });
 
                     return result;
