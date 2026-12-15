@@ -42,10 +42,7 @@ import xyz.zcraft.seira.whatif.WhatIfApi;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -316,7 +313,12 @@ public class Router {
             String userId, String messageId, String rawContent,
             String msgIdx, List<Attachment> attachments, List<MsgElem> msgElems
     ) {
-        handleMessageReceived(userId, null, userId, messageId, rawContent, false, msgIdx, attachments, msgElems, null, null, null);
+        handleMessageReceived(
+                userId, null, userId, messageId,
+                rawContent, false, msgIdx, attachments, msgElems,
+                null, null,
+                null, Map.of()
+        );
     }
 
     public void rememberMentionNames(String groupId, java.util.Map<String, String> names) {
@@ -328,26 +330,26 @@ public class Router {
             String messageId, String rawContent,
             String msgIdx, List<Attachment> attachments,
             List<MsgElem> msgElems, String nickname, String groupNickname,
-            String memberRole
+            String memberRole, Map<String, String> nicks
     ) {
         handleMessageReceived(
                 groupId, groupId, senderUserId, messageId,
                 rawContent, true, msgIdx, attachments, msgElems,
-                nickname, groupNickname, memberRole
+                nickname, groupNickname, memberRole, nicks
         );
     }
 
     private void handleMessageReceived(
             String targetId, String groupId, String userId, String messageId, String rawContent,
             boolean groupMessage, String msgIdx, List<Attachment> attachments, List<MsgElem> msgElems,
-            String nickname, String groupNickname, String memberRole
+            String nickname, String groupNickname, String memberRole, Map<String, String> nicks
     ) {
         AtomicInteger messageSeqCounter = new AtomicInteger(1);
         try {
             final boolean group = groupMessage && groupId != null && !groupId.isBlank();
             if (group && userId != null && !userId.isBlank()) {
                 UserDataStore.upsertGroupMember(groupId, userId);
-                mcMessageService.tryForwardMessage(groupId, groupNickname, Resolver.parseQqMeme(rawContent));
+                mcMessageService.tryForwardMessage(groupId, groupNickname, Resolver.parseQqMeme(rawContent), nicks);
             }
 
             rawContent = rawContent == null ? "" : rawContent.trim();

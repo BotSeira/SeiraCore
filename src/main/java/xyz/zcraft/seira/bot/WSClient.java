@@ -14,6 +14,7 @@ import xyz.zcraft.seira.command.AttachmentHandler;
 import xyz.zcraft.seira.command.InteractionHandler;
 import xyz.zcraft.seira.command.route.Router;
 import xyz.zcraft.seira.config.AppConfig;
+import xyz.zcraft.seira.data.MessageMention;
 import xyz.zcraft.seira.db.UserDataStore;
 import xyz.zcraft.seira.discord.DiscordBridgeService;
 import xyz.zcraft.seira.discord.QqIncomingMessage;
@@ -21,6 +22,7 @@ import xyz.zcraft.seira.interaction.data.InteractionEvent;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
@@ -239,6 +241,14 @@ public class WSClient extends WebSocketClient {
         String username = author.get("username").getAsString();
         String memberRole = author.get("member_role").getAsString(); // owner admin member
 
+        Map<String, String> nicks = new HashMap<>();
+        if (data.has("mentions") && data.get("mentions").isJsonArray()) {
+            for (JsonElement mentions : data.get("mentions").getAsJsonArray()) {
+                final MessageMention m = GSON.fromJson(mentions, MessageMention.class);
+                nicks.put(m.id(), m.memberNickname());
+            }
+        }
+
         String msgIdx = null;
 
         final JsonArray extArr = data.get("message_scene").getAsJsonObject().get("ext").getAsJsonArray();
@@ -286,7 +296,10 @@ public class WSClient extends WebSocketClient {
         }
 
         router.rememberMentionNames(groupId, mentions);
-        router.onGroupMessageReceived(groupId, openId, msgId, content, msgIdx, attachments, msgElemList, username, memberNickname, memberRole);
+        router.onGroupMessageReceived(
+                groupId, openId, msgId, content, msgIdx, attachments, msgElemList, username, memberNickname, memberRole,
+                nicks
+        );
     }
 
     private Map<String, String> parseMentions(JsonObject data) {
