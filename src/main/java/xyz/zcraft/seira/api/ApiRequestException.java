@@ -30,6 +30,7 @@ public class ApiRequestException extends RuntimeException {
 
             case ILLEGAL_ARGUMENT -> "请求参数不合法，请检查指令参数格式喵";
             case UNAUTHORIZED -> "缺少用户凭据，请重新绑定喵";
+            case NOT_SCORE_OWNER -> "你不是此成绩的所有者喵";
 
             case BEATMAP_FETCH_FAILED -> "获取谱面数据失败，请稍后重试喵";
             case BEATMAPSET_FETCH_FAILED -> "获取谱面集数据失败，请稍后重试喵";
@@ -50,6 +51,7 @@ public class ApiRequestException extends RuntimeException {
             case RENDER_QUEUE_FULL -> "回放渲染队列已满，请稍后再试喵";
             case RENDERER_UNAVAILABLE -> "回放渲染服务暂不可用，请稍后再试喵";
             case PERFORMANCE_PLUS_UNAVAILABLE -> "Performance+服务暂不可用，请稍后再试喵";
+            case TEMPLATE_RENDER_ERROR -> "图片渲染失败了喵。";
             case IMAGE_RENDER_TIMEOUT -> "超时了喵。";
         };
     }

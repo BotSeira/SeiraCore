@@ -28,7 +28,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
-import java.util.function.Consumer;
 
 import static xyz.zcraft.seira.command.reply.ReplyFactory.at;
 
@@ -62,8 +61,10 @@ public final class TaskCoordinator {
                 }
                 case ApiRequestException e -> {
                     final String s = ApiRequestException.getDefaultMessage(e.getErrorCode()) + "\n> " + e.getMessage();
-                    if (e.getErrorCode() / 1000 != 1
-                            && e.getErrorCode() != ErrorCode.REPLAY_UNAVAILABLE.getCode()) {
+                    if (e.getErrorCode() == null ||
+                            (e.getErrorCode() / 1000 != 1
+                                    && e.getErrorCode() / 1000 != 2
+                                    && e.getErrorCode() != ErrorCode.REPLAY_UNAVAILABLE.getCode())) {
                         reporter.accept(ctx, exception);
                     }
                     return s;

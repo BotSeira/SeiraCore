@@ -252,7 +252,7 @@ public final class ReplyFactory {
 
     public PendingMessage bpMessage(Context ctx, Response<?> response) {
         return PendingMessage.ofMarkdownRaw(
-                at(ctx) + "查询完成，共" + response.getScoreIds().size() + "个成绩\n" +
+                at(ctx) + "共" + response.getScoreIds().size() + "个成绩\n" +
                         "> 玩家: " + u(response.getUserId()),
                 buttons().bpButtons(response.getUserId())
         );
@@ -260,7 +260,7 @@ public final class ReplyFactory {
 
     public PendingMessage rsMessage(Context ctx, Response<?> response) {
         return PendingMessage.ofMarkdownRaw(
-                at(ctx) + "查询完成，共" + response.getScoreIds().size() + "个成绩\n" +
+                at(ctx) + "共" + response.getScoreIds().size() + "个成绩\n" +
                         "> 玩家: " + u(response.getUserId()),
                 buttons().rsButtons()
         );
@@ -268,7 +268,7 @@ public final class ReplyFactory {
 
     public PendingMessage userInfoMessage(Context ctx, Response<?> response) {
         return PendingMessage.ofMarkdownRaw(
-                at(ctx) + "玩家资料查询完成\n" +
+                at(ctx) + "玩家资料\n" +
                         "> 玩家: " + u(response.getUserId()),
                 buttons().userInfoButtons(response.getUserId())
         );
@@ -285,8 +285,8 @@ public final class ReplyFactory {
 
     public PendingMessage beatmapMessage(Context ctx, Response<?> response) {
         return PendingMessage.ofMarkdownRaw(
-                at(ctx) + "谱面 " + m(response.getBeatmapId()) + "\n" +
-                        "> 谱面集: " + ms(response.getBeatmapsetId()),
+                at(ctx) + "Map " + m(response.getBeatmapId()) +
+                        " - Set " + ms(response.getBeatmapsetId()),
                 buttons().beatmapButtons(response.getBeatmapId())
         );
 
@@ -294,18 +294,14 @@ public final class ReplyFactory {
 
     public PendingMessage scoreMessage(Context ctx, Response<?> response) {
         return PendingMessage.ofMarkdownRaw(
-                at(ctx) + "成绩查询完成\n" +
-                        "> 谱面: " + m(response.getBeatmapId()) + "\n" +
-                        "> 成绩: " + s(response.getScoreId()),
+                at(ctx) + "成绩 " + s(response.getScoreId()) + " @ " + m(response.getBeatmapId()),
                 buttons().sButtons(response.getBeatmapId(), response.getScoreId())
         );
     }
 
     public PendingMessage scoreAnalyzeMessage(Context ctx, Response<?> response) {
         return PendingMessage.ofMarkdownRaw(
-                at(ctx) + "成绩分析完成\n" +
-                        "> 谱面: " + m(response.getBeatmapId()) + "\n" +
-                        "> 成绩: " + s(response.getScoreId()),
+                at(ctx) + "成绩分析(" + s(response.getScoreId()) + ")",
                 buttons().saButtons(response.getBeatmapId(), response.getScoreId())
         );
     }
@@ -795,10 +791,7 @@ public final class ReplyFactory {
                     > /rg - 猜 Rank 游戏
                     > /whatif - 估算总 PP 与全球排名的对应关系
                     > /addpp - 估算新增成绩后的总 PP 与排名变化
-                    > /rep - 生成指定时刻周围的 GIF，范围最多 6 秒
-                    > /snap - 生成指定时间、物件或 Miss 的回放快照
                     > /watch - 监视群友的新成绩
-                    > /gch - 群挑战，自选难度，按水平调整成绩
                     > /mpw <MPLink> - 监视多人房间的逐图结果
                     > /f - 获取好友列表
                     
@@ -835,8 +828,6 @@ public final class ReplyFactory {
                     > /tb #7 @peppy -> 查看指定玩家近7天的新BP
                     > /@peppy -> 查看指定玩家的基本信息
                     > /rg group -> 开始群组猜 Rank 游戏
-                    > /gch start 12345 24 -> 开始24小时的自选难度群挑战
-                    > /gch join -> 加入本群挑战
                     > /m @peppy rp2 -> 查看指定玩家最近第2条成绩的谱面
                     > /dl mp -> 获取所在lazer多人房间当前谱面的镜像下载链接
                     > /m mp123456 -> 查询指定lazer多人房间的当前谱面

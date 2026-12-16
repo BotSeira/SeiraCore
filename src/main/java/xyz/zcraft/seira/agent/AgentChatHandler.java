@@ -1,6 +1,9 @@
 package xyz.zcraft.seira.agent;
 
-import xyz.zcraft.seira.bot.data.*;
+import xyz.zcraft.seira.bot.data.Attachment;
+import xyz.zcraft.seira.bot.data.FileUploader;
+import xyz.zcraft.seira.bot.data.GroupBotState;
+import xyz.zcraft.seira.bot.data.MsgElem;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
 import xyz.zcraft.seira.command.Context;
 import xyz.zcraft.seira.config.AgentConfig;
@@ -15,7 +18,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -37,9 +39,9 @@ public final class AgentChatHandler implements AutoCloseable {
             Predicate<String> administrator, AgentConfig conf, Function<String, String> osuToken,
             OstellaConfig ostella, AsteroidConfig asteroid, Function<String, GroupBotState> botStateGetter,
             FileUploader groupFileUploader,
-            TokenManager tokenManager) {
+            TokenManager tokenManager, Function<String, String> avatarProvider) {
         this.administrator = administrator;
-        tools = new ToolRegistry(administrator, this::enabled, tokenManager, groupFileUploader);
+        tools = new ToolRegistry(administrator, this::enabled, tokenManager, groupFileUploader, avatarProvider);
         this.botStateGetter = botStateGetter;
 
         try {
@@ -162,6 +164,7 @@ public final class AgentChatHandler implements AutoCloseable {
                             ctx.messageId(),
                             ctx.senderUserId(),
                             ctx.senderNickname(),
+                            ctx.senderGroupNickname(),
                             text,
                             getRefContent(elements),
                             collectAttachments(attachments, elements),
@@ -176,18 +179,18 @@ public final class AgentChatHandler implements AutoCloseable {
         }
     }
 
-    public void recordHistory(String groupId, String messageId, String senderId, String nickname,
+    public void recordHistory(String groupId, String messageId, String senderId, String nickname, String groupNickname,
                               String text, List<Attachment> attachments, List<MsgElem> elements) {
         if (groupId == null || senderId == null || !enabled(groupId)) return;
 
 //        var att = collectAttachments(attachments, elements);
         if (text == null || text.isBlank()) return;
 
-        engine.accept(groupId, new AgentEngine.Message(messageId, senderId, nickname,
+        engine.accept(groupId, new AgentEngine.Message(messageId, senderId, nickname, groupNickname,
                 text, getRefContent(elements), List.of(), System.currentTimeMillis(), null));
     }
 
-    public void rememberNames(String groupId, java.util.Map<String, String> names) {
+    public void rememberNames(String groupId, Map<String, String> names) {
         if (enabled(groupId)) engine.rememberNames(groupId, names);
     }
 

@@ -15,6 +15,7 @@ import xyz.zcraft.seira.command.parse.TargetResolver;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
 import xyz.zcraft.seira.data.Notice;
 import xyz.zcraft.seira.data.UploadedImage;
+import xyz.zcraft.seira.db.UserDataStore;
 import xyz.zcraft.seira.services.DailyLuck;
 import xyz.zcraft.seira.services.NoticeStore;
 import xyz.zcraft.seira.util.dice.Dice;
@@ -58,15 +59,45 @@ public final class GeneralCommandHandler {
         this.adminAuthorizer = adminAuthorizer;
     }
 
-    public void handleUserInfo(Context context) {
-        String player = resolver.player(context.argumentCount() == 0 ? null : context.argument(0), context.senderUserId());
+    private static String roll(String... choices) {
+        return choices[new Random().nextInt(choices.length)];
+    }
 
-        try (var _ = taskCoordinator.beginRequest(context, "User Info")) {
+    public void handleUserInfo(Context ctx) {
+        String player = resolver.player(ctx.argumentCount() == 0 ? null : ctx.argument(0), ctx.senderUserId());
+
+        try (var _ = taskCoordinator.beginRequest(ctx, "User Info")) {
             long uid = OstellaApi.resolveUid(player);
             var response = OstellaApi.getUserInfoResponse(uid);
-            var completion = replyFactory.userInfoMessage(context, response);
-            context.sendReply(taskCoordinator.imageMessage(response, completion));
+            ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
+//            var completion = replyFactory.userInfoMessage(context, response);
+//            context.sendReply(taskCoordinator.imageMessage(response, completion));
         }
+    }
+
+    public void handleRemoveMember(Context ctx) {
+        if (!ctx.inGroup()) {
+            ctx.sendReply(at(ctx) + "本指令仅能在群组中使用喵。");
+            return;
+        }
+
+        if (ctx.permissionLevel() < Context.Permission.ADMIN && !adminAuthorizer.test(ctx.senderUserId())) {
+            ctx.sendReply(at(ctx) + "你没有权限使用此指令喵。");
+            return;
+        }
+
+        if (ctx.argumentCount() != 1) {
+            ctx.sendReply(at(ctx) + "用法：/rm <用户>");
+            return;
+        }
+
+        String player = resolver.player(ctx.argument(0), ctx.senderUserId());
+        long uid = OstellaApi.resolveUid(player);
+
+        UserDataStore.findGroupOpenIdByUid(ctx.groupId(), uid).ifPresentOrElse(s -> {
+            UserDataStore.removeGroupMember(ctx.groupId(), s);
+            ctx.sendReply(at(ctx) + "已移除玩家 `%s` 在本群中的记录喵。".formatted(player));
+        }, () -> ctx.sendReply(at(ctx) + "指定玩家在本群中无记录喵。"));
     }
 
     public void handleUserAvatar(Context ctx) {
@@ -103,10 +134,6 @@ public final class GeneralCommandHandler {
         }
     }
 
-    private static String roll(String... choices) {
-        return choices[new Random().nextInt(choices.length)];
-    }
-
     public void handleRoll(Context ctx) {
         DiceExpr diceExpr;
 
@@ -140,10 +167,11 @@ public final class GeneralCommandHandler {
         final String input = ctx.query().trim();
         final String result;
 
-        Matcher matcher = Pattern.compile("(.+?)不\\1").matcher(input);
-
-        if (matcher.find()) {
+        Matcher matcher;
+        if ((matcher = Pattern.compile("(.+?)不\\1").matcher(input)).find()) {
             result = matcher.replaceFirst(roll("", "不") + "$1");
+        } else if ((matcher = Pattern.compile("有(?:没有|无)").matcher(input)).find()) {
+            result = matcher.replaceFirst(roll("有", "没有"));
         } else {
             String body = input.startsWith("是") ? input.substring(1) : input;
             String[] options = body.split("还是", -1);
@@ -253,8 +281,17 @@ public final class GeneralCommandHandler {
             return;
         }
 
+        var text = Resolver.parseQqMeme(ctx.query()).trim();
+        final String[] lines = text.split("\n");
+        if (text.length() > 100
+                || lines.length > 8
+                || Arrays.stream(lines).mapToInt(String::length).max().orElse(0) > 30) {
+            ctx.sendReply(at(ctx) + "文字太长了喵。");
+            return;
+        }
+
         try (var _ = taskCoordinator.beginRequest(ctx, "Burning Text")) {
-            final byte[] burningText = AsteroidApi.getBurningText(Resolver.parseQqMeme(ctx.query()));
+            final byte[] burningText = AsteroidApi.getBurningText(text);
             ctx.sendReply(PendingMessage.ofImageBase64(Base64.getEncoder().encodeToString(burningText)));
         }
     }

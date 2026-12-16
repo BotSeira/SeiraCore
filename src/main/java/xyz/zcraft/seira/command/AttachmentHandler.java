@@ -7,6 +7,7 @@ import xyz.zcraft.seira.api.data.ReplayUploadInfo;
 import xyz.zcraft.seira.bot.data.Attachment;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
+import xyz.zcraft.seira.db.UserDataStore;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -36,21 +37,28 @@ public class AttachmentHandler {
         this.httpClient = java.util.Objects.requireNonNull(httpClient);
     }
 
-    public void handleAttachments(List<Attachment> attachments, Consumer<PendingMessage> msgSender) {
+    public void handleAttachments(List<Attachment> attachments, Consumer<PendingMessage> msgSender, String openId) {
         Objects.requireNonNull(attachments, "attachments").stream()
                 .filter(Objects::nonNull)
                 .filter(a -> "file".equals(a.contentType()))
                 .filter(a -> a.filename() != null && a.filename().toLowerCase(Locale.ROOT).endsWith(".osr"))
-                .forEach(a -> handleAttachment(a, msgSender));
+                .forEach(a -> handleReplayUpload(a, msgSender, openId));
     }
 
-    public void handleAttachment(Attachment attachment, Consumer<PendingMessage> msgSender) {
+    public void handleReplayUpload(Attachment attachment, Consumer<PendingMessage> msgSender, String openId) {
         Objects.requireNonNull(attachment, "attachment");
         Objects.requireNonNull(msgSender, "msgSender");
         if (attachment.size() > MAX_REPLAY_SIZE) {
             msgSender.accept(PendingMessage.ofMarkdownRaw(attachment.filename() + " 文件过大，无法上传!"));
             return;
         }
+
+        final Long boundUid = UserDataStore.findBoundUid(openId);
+        if (boundUid == null) {
+            msgSender.accept(PendingMessage.ofMarkdownRaw("请先使用 /bind 绑定账号再上传回放喵。"));
+            return;
+        }
+
         filePullExecutor.execute(() -> {
             try {
                 HttpRequest request = HttpRequest.newBuilder(URI.create(attachment.url()))
@@ -74,7 +82,7 @@ public class AttachmentHandler {
                     throw new IllegalArgumentException("Replay file exceeds the 512 KiB limit");
                 }
 
-                final ReplayUploadInfo replayUploadInfo = OstellaApi.uploadReplay(bytes);
+                final ReplayUploadInfo replayUploadInfo = OstellaApi.uploadReplay(bytes, boundUid);
 
                 msgSender.accept(ReplyFactory.replayUploadMessage(replayUploadInfo));
             } catch (InterruptedException e) {

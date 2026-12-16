@@ -8,6 +8,7 @@ import xyz.zcraft.seira.bot.data.msg.Message;
 import xyz.zcraft.seira.bot.data.msg.SentMessage;
 import xyz.zcraft.seira.interaction.data.InteractionResponse;
 import xyz.zcraft.seira.services.CosService;
+import xyz.zcraft.seira.util.Query;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -735,6 +736,27 @@ public class QQApi {
             }
 
             return JsonParser.parseString(response.body()).getAsJsonObject().get("remove_members_result").getAsString();
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
+    public static JsonObject getGroupAnnouncements(AccessToken accessToken, String groupId, String cursor, int limit) {
+        try {
+            final String q = Query.create().param("cursor", cursor).param("limit", limit).build();
+            final var request = newRequestBuilder(accessToken)
+                    .uri(URI.create(ENDPOINT + "/v2/groups/" + groupId + "/announces" + q))
+                    .GET()
+                    .build();
+
+            final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (response.statusCode() != 200) {
+                LOG.error("Failed to get group announcement, status code: {} body={}", response.statusCode(), response.body());
+                throw new RuntimeException("Failed to get group announcement, status code: " + response.statusCode() + " body=" + response.body());
+            }
+
+            return JsonParser.parseString(response.body()).getAsJsonObject();
         } catch (IOException | InterruptedException e) {
             throw requestFailure(e);
         }

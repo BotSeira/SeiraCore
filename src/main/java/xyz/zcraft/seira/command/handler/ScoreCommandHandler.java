@@ -1,6 +1,8 @@
 package xyz.zcraft.seira.command.handler;
 
 import org.apache.logging.log4j.Logger;
+import xyz.zcraft.osu.model.UserExtended;
+import xyz.zcraft.seira.api.ApiRequestException;
 import xyz.zcraft.seira.api.OstellaApi;
 import xyz.zcraft.seira.api.data.MissData;
 import xyz.zcraft.seira.api.data.Response;
@@ -16,6 +18,7 @@ import xyz.zcraft.seira.command.reply.ReplyFactory;
 
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -25,6 +28,7 @@ public final class ScoreCommandHandler {
     private static final int MAX_SCORE_LIST_COUNT = 200;
     private static final Pattern SCORE_LIST_RANGE_PATTERN = Pattern.compile("^(\\d+)(?:-(\\d+))?$");
     private static final Logger LOG = org.apache.logging.log4j.LogManager.getLogger(ScoreCommandHandler.class);
+    final AtomicInteger reworkBestWaiting = new AtomicInteger(0);
     private final Resolver resolver;
     private final TargetResolver targets;
     private final TargetHistory history;
@@ -138,7 +142,8 @@ public final class ScoreCommandHandler {
                     filters.filters()
             );
 //            collectChallengeScores(ctx, response);
-            ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.bpMessage(ctx, response)));
+            ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
+//            ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.bpMessage(ctx, response)));
         }
     }
 
@@ -178,7 +183,25 @@ public final class ScoreCommandHandler {
                     uid
             );
 
-            ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.bpMessage(ctx, response)));
+            ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
+//            ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.bpMessage(ctx, response)));
+        }
+    }
+
+    public void handleReworkedBests(Context ctx) {
+        final String ver = "pp-dev";
+        String player = resolver.player(ctx.argumentCount() == 0 ? null : ctx.argument(0), ctx.senderUserId());
+        try (var _ = taskCoordinator.beginRequest(ctx, "Deranked Best")) {
+            final int i = reworkBestWaiting.incrementAndGet();
+            long uid = OstellaApi.resolveUid(player);
+            final UserExtended userRaw = OstellaApi.getUserRaw(uid);
+            ctx.sendReply(at(ctx) + "正在计算玩家 `%s` 在 `%s` 下的 BP，请稍作等待喵。\n> 目前你在计算队列的第 `%d` 位~"
+                    .formatted(userRaw.getUsername(), ver, i));
+            var response = OstellaApi.getReworkedBestResponse(uid, ver);
+
+            ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
+        } finally {
+            reworkBestWaiting.decrementAndGet();
         }
     }
 
@@ -245,7 +268,8 @@ public final class ScoreCommandHandler {
                     filters.filters()
             );
 //            collectChallengeScores(ctx, response);
-            ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.rsMessage(ctx, response)));
+            ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
+//            ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.rsMessage(ctx, response)));
         }
     }
 
@@ -261,7 +285,8 @@ public final class ScoreCommandHandler {
             long uid = OstellaApi.resolveUid(player);
             var response = OstellaApi.getTodayBestResponse(uid, request.days());
 //            collectChallengeScores(ctx, response);
-            ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.tbMessage(ctx, response)));
+//            ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.tbMessage(ctx, response)));
+            ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
         }
     }
 
@@ -327,12 +352,19 @@ public final class ScoreCommandHandler {
             }
             filters = parsed.filters();
         }
+
         try (var _ = taskCoordinator.beginRequest(ctx, "Score")) {
             var ids = targets.score(ctx, target, remembered, userOverride, filters, mod);
             var response = OstellaApi.getScoreResponse(ids.scoreId());
 //            collectChallengeScores(ctx, response);
             history.remember(ctx, ids);
             ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.scoreMessage(ctx, response)));
+        } catch (ApiRequestException ex) {
+            if (target.kind() == TargetInput.Kind.ID && target.id().length() < 10) {
+                ctx.sendReply(at(ctx) + "成绩查询失败，请稍后重试喵。\n> Tip: 若要查找指定谱面上的成绩，请使用 /sm");
+            } else {
+                throw ex;
+            }
         }
     }
 
@@ -559,6 +591,37 @@ public final class ScoreCommandHandler {
             var response = OstellaApi.getBeatmapUserScores(ids.beatmapId(), userId);
             history.remember(ctx, ids);
             ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.beatmapMessage(ctx, response)));
+        }
+    }
+
+    public static long parseScoreId(String id) {
+        if (id.startsWith("loc")) {
+            id = "-" + id.substring(3);
+        }
+        return Long.parseLong(id);
+    }
+
+    public static String formatScoreId(long id) {
+        if (id == Long.MIN_VALUE || id == 0) {
+            throw new IllegalArgumentException("Invalid score ID: " + id);
+        }
+        return id < 0 ? "loc" + -id : String.valueOf(id);
+    }
+
+    public void handleRemoveScore(Context ctx) {
+        String usage = CommandUsage.DEL;
+
+        if (ctx.argumentCount() != 1 || !ctx.argument(0).matches("^(?:loc)?\\d+$")) {
+            ctx.sendReply(at(ctx) + usage);
+            return;
+        }
+
+        final long scoreId = parseScoreId(ctx.argument(0));
+        final long userId = resolver.requireBind(ctx);
+
+        try (var _ = taskCoordinator.beginRequest(ctx, "Score")) {
+            OstellaApi.removeScore(scoreId, userId);
+            ctx.sendReply(at(ctx) + "已清除成绩 `%s` 的记录喵。".formatted(formatScoreId(scoreId)));
         }
     }
 

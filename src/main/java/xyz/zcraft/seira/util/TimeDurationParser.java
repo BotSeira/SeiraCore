@@ -39,7 +39,10 @@ public class TimeDurationParser {
         time = time.trim();
 
         if (time.contains(":")) {
-            String[] timeParts = time.split(":");
+            String[] timeParts = time.split(":", -1);
+            if (timeParts.length != 2) {
+                throw new IllegalArgumentException("Invalid time format. Expected 'minutes:seconds': " + time);
+            }
             int minutes = Integer.parseInt(timeParts[0]);
             int seconds = Integer.parseInt(timeParts[1]);
             return (minutes * 60) + seconds;

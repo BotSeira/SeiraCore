@@ -26,9 +26,11 @@ class JavaTools {
     static void register(ToolRegistry registry, AgentConfig config) {
         registerImageTools(registry, config);
         registerGroupTools(registry);
+        registerUserTools(registry);
         registerFileTools(registry);
         registerMessageCardTool(registry);
         registerBalanceTool(registry, config);
+        registerImageReadTool(registry);
     }
 
     private static void registerMessageCardTool(ToolRegistry registry) {
@@ -59,6 +61,34 @@ class JavaTools {
                     context.notice().accept(CardMessage.ofCard(title, description, url, picUrl));
 
                     return GSON.toJsonTree(Map.of("sent", true));
+                })
+        );
+    }
+
+    private static void registerImageReadTool(ToolRegistry registry) {
+        registry.register(new ToolRegistry.Tool(
+                "read_image",
+                "将指定 URL 的图片加入到对话上下文中供读取。",
+                ToolSchema.object()
+                        .property("url", ToolSchema.string().description("可访问的图片 HTTP(S) URL"))
+                        .required("url")
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (args, context) -> {
+                    String groupId = context.conversationId();
+                    if (groupId == null || groupId.isBlank()) {
+                        throw new IllegalArgumentException("Group context is required");
+                    }
+
+                    var uri = URI.create(args.get("url").getAsString());
+                    if (uri.getHost() == null || uri.getUserInfo() != null
+                            || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
+                        throw new IllegalArgumentException("An HTTP(S) image URL is required");
+                    }
+                    context.imageOutput().accept(uri.toString());
+                    return GSON.toJsonTree(Map.of("status", "image_attached_in_following_message"));
                 })
         );
     }
@@ -135,51 +165,51 @@ class JavaTools {
 
     private static void registerGroupTools(ToolRegistry registry) {
         registry.register(new ToolRegistry.Tool(
-                        "get_osu_binding",
-                        "查询本群会话参与者绑定的 osu! UID；未绑定时返回 null。",
-                        ToolSchema.object()
-                                .property("user", ToolSchema.string().description("群内发送者标识，例如 u1"))
-                                .property("users", ToolSchema.array(ToolSchema.string()).description("群内发送者标识列表，例如 [u3, u4, u8]"))
-                                .additionalProperties(false)
-                                .toJson(),
-                        Set.of(),
-                        Duration.ofSeconds(5),
-                        (arguments, context) -> {
-                            Set<String> aliases = new HashSet<>();
-                            if (arguments.has("users") && arguments.get("users").isJsonArray()) {
-                                JsonArray users = arguments.get("users").getAsJsonArray();
-                                users.forEach(e -> aliases.add(e.getAsString()));
-                            }
-                            if (arguments.has("user") && arguments.get("user").isJsonPrimitive()) {
-                                String alias = arguments.get("user").getAsString();
-                                aliases.add(alias);
-                            }
+                "get_osu_binding",
+                "查询本群会话参与者绑定的 osu! UID；未绑定时返回 null。",
+                ToolSchema.object()
+                        .property("user", ToolSchema.string().description("群内发送者标识，例如 u1"))
+                        .property("users", ToolSchema.array(ToolSchema.string()).description("群内发送者标识列表，例如 [u3, u4, u8]"))
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (arguments, context) -> {
+                    Set<String> aliases = new HashSet<>();
+                    if (arguments.has("users") && arguments.get("users").isJsonArray()) {
+                        JsonArray users = arguments.get("users").getAsJsonArray();
+                        users.forEach(e -> aliases.add(e.getAsString()));
+                    }
+                    if (arguments.has("user") && arguments.get("user").isJsonPrimitive()) {
+                        String alias = arguments.get("user").getAsString();
+                        aliases.add(alias);
+                    }
 
-                            JsonObject result = new JsonObject();
+                    JsonObject result = new JsonObject();
 
-                            aliases.forEach(alias -> {
-                                String openId = context.aliases().entrySet().stream()
-                                        .filter(e -> e.getValue().equals(alias))
-                                        .map(Map.Entry::getKey)
-                                        .findFirst()
-                                        .orElseThrow(IllegalArgumentException::new);
+                    aliases.forEach(alias -> {
+                        String openId = context.aliases().entrySet().stream()
+                                .filter(e -> e.getValue().equals(alias))
+                                .map(Map.Entry::getKey)
+                                .findFirst()
+                                .orElseThrow(IllegalArgumentException::new);
 
-                                if (!UserDataStore.isGroupMember(context.conversationId(), openId)) {
-                                    throw new IllegalArgumentException("Not a group member");
-                                }
+                        if (!UserDataStore.isGroupMember(context.conversationId(), openId)) {
+                            throw new IllegalArgumentException("Not a group member");
+                        }
 
-                                final Long osuUid = UserDataStore.findBoundUid(openId);
-                                final Optional<String> osuName = Optional.ofNullable(osuUid).flatMap(UserDataStore::findUsername);
+                        final Long osuUid = UserDataStore.findBoundUid(openId);
+                        final Optional<String> osuName = Optional.ofNullable(osuUid).flatMap(UserDataStore::findUsername);
 
-                                JsonObject user = new JsonObject();
-                                user.addProperty("osu_uid", osuUid);
-                                osuName.ifPresent(name -> user.addProperty("osu_username", name));
+                        JsonObject user = new JsonObject();
+                        user.addProperty("osu_uid", osuUid);
+                        osuName.ifPresent(name -> user.addProperty("osu_username", name));
 
-                                result.add(alias, user);
-                            });
+                        result.add(alias, user);
+                    });
 
-                            return result;
-                        })
+                    return result;
+                })
         );
 
         registry.register(new ToolRegistry.Tool(
@@ -288,6 +318,100 @@ class JavaTools {
                     var result = QQApi.removeGroupMember(registry.getTokenManager().getToken(), groupId, openIds);
 
                     return GSON.toJsonTree(Map.of("remove_members_result", result));
+                })
+        );
+
+        registry.register(new ToolRegistry.Tool(
+                "get_group_announcement",
+                "获取当前群的群公告。",
+                ToolSchema.object()
+                        .property("cursor", ToolSchema.string().description("分页游标，首页传空"))
+                        .property("limit", ToolSchema.integer().description("单页数量，默认 10，最大 50"))
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (args, context) -> {
+                    String groupId = context.conversationId();
+                    if (groupId == null || groupId.isBlank()) {
+                        throw new IllegalArgumentException("Group context is required");
+                    }
+
+                    final String cursor = args.get("cursor").getAsString();
+                    final int limit = args.get("limit").getAsInt();
+
+                    return QQApi.getGroupAnnouncements(registry.getTokenManager().getToken(), groupId, cursor, limit);
+                })
+        );
+    }
+
+    private static void registerUserTools(ToolRegistry registry) {
+        registry.register(new ToolRegistry.Tool(
+                "get_user_avatar_url",
+                "获取单个或多个用户的头像URL。",
+                ToolSchema.object()
+                        .property("user", ToolSchema.string().description("群内发送者标识，例如 u1"))
+                        .property("users", ToolSchema.array(ToolSchema.string()).description("群内发送者标识列表，例如 [u3, u4, u8]"))
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (arguments, context) -> {
+                    Set<String> aliases = new HashSet<>();
+                    if (arguments.has("users") && arguments.get("users").isJsonArray()) {
+                        JsonArray users = arguments.get("users").getAsJsonArray();
+                        users.forEach(e -> aliases.add(e.getAsString()));
+                    }
+                    if (arguments.has("user") && arguments.get("user").isJsonPrimitive()) {
+                        String alias = arguments.get("user").getAsString();
+                        aliases.add(alias);
+                    }
+
+                    JsonObject result = new JsonObject();
+
+                    aliases.forEach(alias -> {
+                        String openId = context.aliases().entrySet().stream()
+                                .filter(e -> e.getValue().equals(alias))
+                                .map(Map.Entry::getKey)
+                                .findFirst()
+                                .orElseThrow(IllegalArgumentException::new);
+
+                        result.addProperty(alias, registry.getAvatarProvider().apply(openId));
+                    });
+
+                    return result;
+                })
+        );
+
+        registry.register(new ToolRegistry.Tool(
+                "parse_openid",
+                "将单个或多个用户的OpenID转化为用户标识。",
+                ToolSchema.object()
+                        .property("openId", ToolSchema.string().description("用户OpenID"))
+                        .property("openIds", ToolSchema.array(ToolSchema.string()).description("用户OpenID列表"))
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (arguments, context) -> {
+                    Set<String> openIds = new HashSet<>();
+                    if (arguments.has("openIds") && arguments.get("openIds").isJsonArray()) {
+                        JsonArray users = arguments.get("openIds").getAsJsonArray();
+                        users.forEach(e -> openIds.add(e.getAsString()));
+                    }
+                    if (arguments.has("openId") && arguments.get("openId").isJsonPrimitive()) {
+                        String openId = arguments.get("openId").getAsString();
+                        openIds.add(openId);
+                    }
+
+                    JsonObject result = new JsonObject();
+
+                    openIds.forEach(openId -> {
+                        String alias = context.aliases().computeIfAbsent(openId, ignored -> "u" + (context.aliases().size() + 1));
+                        result.addProperty(openId, alias);
+                    });
+
+                    return result;
                 })
         );
     }

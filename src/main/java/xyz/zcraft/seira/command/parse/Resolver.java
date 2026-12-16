@@ -17,7 +17,8 @@ public final class Resolver {
             List.of("+", "＋"), "+",
             List.of("~", "～"), "~",
             List.of("=", "＝"), "=",
-            List.of("＃", "#"), "#"
+            List.of("＃", "#"), "#",
+            List.of("？", "?"), "?"
     );
     // <faceType=1,faceId="86",ext="eyJ0ZXh0Ijoi5oCE54GrIn0=">
     // <faceType=1,faceId="497",ext="eyJ0ZXh0Ijoi5LyR5YGH5LqGIn0=">
@@ -32,6 +33,7 @@ public final class Resolver {
     private static final Pattern QQ_MEME_ALT = Pattern.compile(
             "<faceType=4,faceId=\"\",ext=\"([^\"]+)\">", Pattern.CASE_INSENSITIVE
     );
+    private static final List<String> TO_ADD_SPACE = List.of("🔥", "?");
     private final java.util.function.Function<String, Long> boundUid;
 
     public Resolver() {
@@ -125,10 +127,10 @@ public final class Resolver {
             String count = (matcher.group(2) == null) ? "20" : matcher.group(2);
             String target = (matcher.group(3) == null ? "" : matcher.group(3));
             rawContent = command + " " + count + " " + target;
-        } else if ("p".equals(rawContent)) {
-            rawContent = "rp";
-        } else if ("b".equals(rawContent)) {
-            rawContent = "bp";
+        } else if ("p".equals(rawContent) || rawContent.startsWith("p ")) {
+            rawContent = "r" + rawContent;
+        } else if ("b".equals(rawContent) || rawContent.startsWith("b ")) {
+            rawContent = rawContent.replaceFirst("b", "bp");
         } else if ((matcher = Patterns.COMPACT_SCORE_COMMAND_PATTERN.matcher(rawContent)).find()) {
             String type = matcher.group(1).toLowerCase(Locale.ROOT);
             if ("b".equals(type)) {
@@ -161,6 +163,13 @@ public final class Resolver {
             String target = matcher.group(2);
             String remaining = rawContent.substring(matcher.end());
             rawContent = command + " " + target + " " + remaining;
+        }
+
+        for (String s : TO_ADD_SPACE) {
+            if (rawContent.startsWith(s)) {
+                rawContent = s + " " + rawContent.substring(s.length());
+                break;
+            }
         }
 
         return rawContent;

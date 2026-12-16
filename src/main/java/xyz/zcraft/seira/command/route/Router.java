@@ -42,10 +42,7 @@ import xyz.zcraft.seira.whatif.WhatIfApi;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -115,7 +112,8 @@ public class Router {
                 resolver, targetResolver, authHelper, taskCoordinator, replyFactory, this::getAvatar
         );
         ReplayCommandHandler replayCommands = new ReplayCommandHandler(
-                resolver, targetResolver, history, taskCoordinator, replyFactory, videoRenderRecord, replayResults, admins::isAdmin
+                resolver, targetResolver, history, taskCoordinator, replyFactory, videoRenderRecord, replayResults, admins::isAdmin,
+                interactionHandler
         );
         GeneralCommandHandler generalCommands = new GeneralCommandHandler(
                 messageSender, taskCoordinator, replyFactory, resolver, targetResolver, history, admins::isAdmin
@@ -206,6 +204,7 @@ public class Router {
                 .register(scoreCommands::handleRandomBest, "rbp")
                 .register(scoreCommands::handleBests, "bp", "bs")
                 .register(scoreCommands::handleDerankedBests, "bd", "debp")
+                .register(scoreCommands::handleReworkedBests, "rework")
                 .register(beatmapCommands::handleDaily, "daily")
                 .register(socialCommands::handleMultiplayer, "mp")
                 .register(ctx -> scoreCommands.handleRecentScores(ctx, true), "rs")
@@ -219,13 +218,14 @@ public class Router {
                 .register(ncmHandler::handleNcmUpdate, "ncmu")
                 .register(beatmapCommands::handleBeatmapPreview, "bpv", "mv")
                 .register(beatmapCommands::handleBeatmapBg, "bgp", "mbg")
-                .register(ctx -> socialCommands.handleF(ctx, !ctx.inGroup()), "f")
+                .register(ctx -> socialCommands.handleF(ctx, !ctx.inGroup()), "f", "fuck")
                 .register(socialCommands::handleFriendStatus, "mu")
                 .register(ctx -> socialCommands.handleF(ctx, true), "fall")
                 .register(socialCommands::handleSupporterStatus, "sup")
                 .register(socialCommands::handleFclear, "fclear")
                 .register(beatmapCommands::handleDownloadSet, "dl")
                 .register(scoreCommands::handleSingleScore, "s")
+                .register(scoreCommands::handleRemoveScore, "del")
                 .register(scoreCommands::handleBeatmapScores, "ss")
                 .register(scoreCommands::handleBeatmapScore, "sm")
                 .register(scoreCommands::handleScoreAnalysis, "sa")
@@ -233,6 +233,7 @@ public class Router {
                 .register(scoreCommands::handleSnapshot, "snap", "snapshot")
                 .register(scoreCommands::handleReplayClip, "rep")
                 .register(replayCommands::handleReplayRender, "r")
+                .register(replayCommands::handleReplaySkins, "rskin")
                 .register(replayCommands::handleShowcaseRender, "rsc")
                 .register(beatmapCommands::handleBeatmapset, "ms")
                 .register(beatmapCommands::handleSearchSet, "sms")
@@ -244,7 +245,7 @@ public class Router {
                 .register(generalCommands::handleLuck, "luck")
                 .register(whatIfCommands::handleWhatIf, "whatif")
                 .register(addPpCommands::handleAddPp, "addpp")
-                .register(generalCommands::handleRoll, "roll")
+                .register(generalCommands::handleRoll, "roll", "?")
                 .register(replayCommands::handleRenderStat, "rstat")
                 .register(replayCommands::handleRenderGet, "rget")
                 .register(replayCommands::handleRenderCancel, "rcancel")
@@ -264,7 +265,8 @@ public class Router {
                 .register(aiChatHandler::handleAi, "ai")
                 .register(minecraftCommands::handleMc, "mc")
                 .register(minecraftCommands::handleMcBind, "mcbind")
-                .register(generalCommands::handleBurningText, "burning")
+                .register(generalCommands::handleBurningText, "burning", "burn", "🔥")
+                .register(generalCommands::handleRemoveMember, "rm")
                 .build();
     }
 
@@ -280,18 +282,18 @@ public class Router {
                     detail = "\n详细信息：\n```json\n" + apiEx.getBodyRaw() + "\n```";
                 }
                 String message = """
-                    处理指令时发生错误：
-                    目标：`%s`
-                    指令：
-                    ```text
-                    %s
-                    ```
-                    错误：
-                    ```text
-                    %s
-                    ```
-                    %s
-                    """.formatted(ctx.senderUserId() + "@" + ctx.groupId(), ctx.rawContent(), stackTrace, detail).trim();
+                        处理指令时发生错误：
+                        目标：`%s`
+                        指令：
+                        ```text
+                        %s
+                        ```
+                        错误：
+                        ```text
+                        %s
+                        ```
+                        %s
+                        """.formatted(ctx.senderUserId() + "@" + ctx.groupId(), ctx.rawContent(), stackTrace, detail).trim();
                 if (s.startsWith("GROUP:")) {
                     messageSender.sendGroupMarkdown(s.substring("GROUP:".length()), message);
                 } else if (s.startsWith("PRIVATE:")) {
@@ -311,7 +313,12 @@ public class Router {
             String userId, String messageId, String rawContent,
             String msgIdx, List<Attachment> attachments, List<MsgElem> msgElems
     ) {
-        handleMessageReceived(userId, null, userId, messageId, rawContent, false, msgIdx, attachments, msgElems, null, null);
+        handleMessageReceived(
+                userId, null, userId, messageId,
+                rawContent, false, msgIdx, attachments, msgElems,
+                null, null,
+                null, Map.of()
+        );
     }
 
     public void rememberMentionNames(String groupId, java.util.Map<String, String> names) {
@@ -322,22 +329,27 @@ public class Router {
             String groupId, String senderUserId,
             String messageId, String rawContent,
             String msgIdx, List<Attachment> attachments,
-            List<MsgElem> msgElems, String nickname, String memberRole
+            List<MsgElem> msgElems, String nickname, String groupNickname,
+            String memberRole, Map<String, String> nicks
     ) {
-        handleMessageReceived(groupId, groupId, senderUserId, messageId, rawContent, true, msgIdx, attachments, msgElems, nickname, memberRole);
+        handleMessageReceived(
+                groupId, groupId, senderUserId, messageId,
+                rawContent, true, msgIdx, attachments, msgElems,
+                nickname, groupNickname, memberRole, nicks
+        );
     }
 
     private void handleMessageReceived(
             String targetId, String groupId, String userId, String messageId, String rawContent,
             boolean groupMessage, String msgIdx, List<Attachment> attachments, List<MsgElem> msgElems,
-            String nickname, String memberRole
+            String nickname, String groupNickname, String memberRole, Map<String, String> nicks
     ) {
         AtomicInteger messageSeqCounter = new AtomicInteger(1);
         try {
             final boolean group = groupMessage && groupId != null && !groupId.isBlank();
             if (group && userId != null && !userId.isBlank()) {
                 UserDataStore.upsertGroupMember(groupId, userId);
-                mcMessageService.tryForwardMessage(groupId, nickname, Resolver.parseQqMeme(rawContent));
+                mcMessageService.tryForwardMessage(groupId, groupNickname, Resolver.parseQqMeme(rawContent), nicks);
             }
 
             rawContent = rawContent == null ? "" : rawContent.trim();
@@ -374,7 +386,7 @@ public class Router {
             }
 
             CommandParser.ParseResult parseResult = commandParser.parse(
-                    rawContent, userId, groupId, messageId, nickname, memberRole
+                    rawContent, userId, groupId, messageId, nickname, groupNickname, memberRole
             );
 
             if (parseResult.status() == CommandParser.ParseResult.Status.IGNORED) {
@@ -384,7 +396,7 @@ public class Router {
             final boolean activatedAi = aiChatHandler.enabled(groupId);
 
             if (group && activatedAi && !(beingAt && parseResult.status() == CommandParser.ParseResult.Status.TEXT)) {
-                aiChatHandler.recordHistory(groupId, messageId, userId, nickname, msgToRecord, attachments, msgElems);
+                aiChatHandler.recordHistory(groupId, messageId, userId, nickname, groupNickname, msgToRecord, attachments, msgElems);
                 legacyAiChatHandler.recordHistory(groupId, nickname, userId, msgToRecord);
             }
 

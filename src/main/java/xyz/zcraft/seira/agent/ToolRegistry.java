@@ -4,7 +4,6 @@ import com.google.gson.*;
 import lombok.Getter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import xyz.zcraft.seira.bot.data.FileInfo;
 import xyz.zcraft.seira.bot.data.FileUploader;
 import xyz.zcraft.seira.bot.data.msg.Button;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
@@ -13,8 +12,8 @@ import xyz.zcraft.seira.util.TokenManager;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 public final class ToolRegistry implements AutoCloseable {
@@ -25,19 +24,23 @@ public final class ToolRegistry implements AutoCloseable {
     private final Predicate<String> administrator;
     private final Predicate<String> conversationAllowed;
     private final ConcurrentHashMap<String, Approval> approvals = new ConcurrentHashMap<>();
-    private volatile Map<String, Tool> tools = Map.of();
-    private Set<String> configuredNames = Set.of();
     @Getter
     private final TokenManager tokenManager;
     @Getter
     private final FileUploader fileUploader;
+    private volatile Map<String, Tool> tools = Map.of();
+    private Set<String> configuredNames = Set.of();
+    @Getter
+    private final Function<String, String> avatarProvider;
+
 
     public ToolRegistry(Predicate<String> administrator, Predicate<String> conversationAllowed,
-                        TokenManager tokenManager, FileUploader fileUploader) {
+                        TokenManager tokenManager, FileUploader fileUploader, Function<String, String> avatarProvider) {
         this.administrator = administrator;
         this.conversationAllowed = conversationAllowed;
         this.tokenManager = tokenManager;
         this.fileUploader = fileUploader;
+        this.avatarProvider = avatarProvider;
     }
 
     public static JsonArray definitions(Map<String, Tool> snapshot) {
@@ -141,63 +144,64 @@ public final class ToolRegistry implements AutoCloseable {
         return Collections.unmodifiableMap(result);
     }
 
-    public JsonObject execute(JsonObject call, Map<String, Tool> snapshot, ToolContext toolContext, UUID sessionUuid) {
-        var output = new JsonObject();
-        output.addProperty("type", "function_call_output");
-        output.addProperty("call_id", call.get("call_id").getAsString());
-
-        JsonElement result;
+    AgentInput.ToolResult execute(ResponsesClient.OutputItem item, Map<String, Tool> snapshot,
+                                  ToolContext toolContext, UUID sessionUuid) {
+        var call = item.call();
+        AgentInput.ToolResult result;
         long started = System.nanoTime();
-        Future<JsonElement> task = null;
+        Future<AgentInput.ToolResult> task = null;
 
         final UUID uuid = UUID.randomUUID();
 
         try {
-            requestLogger.debug("SESSION {} TOOL_CALL {} BODY {}", sessionUuid, uuid, call);
+            requestLogger.debug("SESSION {} TOOL_CALL {} BODY {}", sessionUuid, uuid, item.payload());
             agentLogger.debug("Session {} calling tool {}", sessionUuid, uuid);
 
-            String name = call.get("name").getAsString();
+            String name = call.name();
             Tool tool = snapshot.getOrDefault(name, tools.get(name));
             if (tool == null || !permits(tool, toolContext))
                 throw new IllegalArgumentException("Tool not found or not permitted.");
 
-            JsonObject arguments = JsonParser.parseString(call.get("arguments").getAsString()).getAsJsonObject();
+            JsonObject arguments = JsonParser.parseString(call.arguments().getAsString()).getAsJsonObject();
             ToolArguments.validate(tool.parameters(), arguments);
 
             if (tool.requiresConfirmation() && !confirm(tool, arguments, toolContext)) {
-                output.addProperty("output", error("CONFIRMATION_DENIED").toString());
-                return output;
+                return new AgentInput.ToolResult(call.id(), error("CONFIRMATION_DENIED"));
             }
 
             if (!permits(tool, toolContext)) throw new IllegalArgumentException();
 
-            task = executor.submit(() -> tool.handler().execute(arguments, toolContext));
+            task = executor.submit(() -> {
+                var images = new ArrayList<String>();
+                var context = new ToolContext(toolContext.conversationId(), toolContext.participants(),
+                        toolContext.aliases(), toolContext.names(), toolContext.notice(), images::add);
+                JsonElement output = tool.handler().execute(arguments, context);
+                return new AgentInput.ToolResult(call.id(), output == null ? JsonNull.INSTANCE : output, List.copyOf(images));
+            });
             result = task.get(tool.timeout().toMillis(), TimeUnit.MILLISECONDS);
-            if (result == null) result = JsonNull.INSTANCE;
-            // if (result.toString().length() > 100_000) result = error("OUTPUT_TOO_LARGE");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            result = error("CANCELLED");
+            result = new AgentInput.ToolResult(call.id(), error("CANCELLED"));
             agentLogger.error("Tool call cancelled", e);
         } catch (TimeoutException e) {
-            result = error("TIMEOUT");
+            result = new AgentInput.ToolResult(call.id(), error("TIMEOUT"));
             agentLogger.error("Tool call timed out", e);
         } catch (Exception e) {
-            result = error("TOOL_FAILED", e.getMessage());
+            result = new AgentInput.ToolResult(call.id(), error("TOOL_FAILED", e.getMessage()));
             agentLogger.error("Tool call failed", e);
         } finally {
             if (task != null && !task.isDone()) task.cancel(true);
         }
 
-        requestLogger.debug("SESSION {} TOOL_CALL {} RESULT {}", sessionUuid, uuid, result);
+        JsonElement output = result.output();
+        requestLogger.debug("SESSION {} TOOL_CALL {} RESULT {}", sessionUuid, uuid, output);
 
-        output.addProperty("output", result.toString());
         org.apache.logging.log4j.LogManager.getLogger(ToolRegistry.class).info(
                 "Agent tool={} conversation={} participants={} durationMs={} error={}",
-                call.get("name").getAsString(), toolContext.conversationId(), toolContext.participants().size(),
+                call.name(), toolContext.conversationId(), toolContext.participants().size(),
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
-                result.isJsonObject() && result.getAsJsonObject().has("error"));
-        return output;
+                output.isJsonObject() && output.getAsJsonObject().has("error"));
+        return result;
     }
 
     @Override
@@ -216,8 +220,15 @@ public final class ToolRegistry implements AutoCloseable {
             Set<String> participants,
             Map<String, String> aliases,
             Map<String, String> names,
-            Consumer<PendingMessage> notice
+            Consumer<PendingMessage> notice,
+            Consumer<String> imageOutput
     ) {
+        ToolContext(String conversationId, Set<String> participants, Map<String, String> aliases,
+                    Map<String, String> names, Consumer<PendingMessage> notice) {
+            this(conversationId, participants, aliases, names, notice, ignored -> {
+            });
+        }
+
         public ToolContext {
             participants = Set.copyOf(participants);
             aliases = Map.copyOf(aliases);

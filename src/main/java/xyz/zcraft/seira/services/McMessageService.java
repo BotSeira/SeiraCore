@@ -13,10 +13,7 @@ import xyz.zcraft.seira.db.McServerStore;
 
 import java.net.InetSocketAddress;
 import java.time.Duration;
-import java.util.HashSet;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -86,10 +83,14 @@ public class McMessageService implements AutoCloseable {
         }
     }
 
-    public void tryForwardMessage(String groupId, String username, String content) {
+    public void tryForwardMessage(String groupId, String username, String content, Map<String, String> nicks) {
+        for (Map.Entry<String, String> entry : nicks.entrySet()) {
+            content = content.replaceAll("<@" + entry.getKey() + ">", entry.getValue());
+        }
+        final String message = "[%s] %s".formatted(username, content);
         Optional.ofNullable(McServerStore.getGroupBoundId(groupId))
                 .map(connections::get)
-                .ifPresent(ws -> ws.send(GSON.toJson(WsServer.Response.message("[%s] %s".formatted(username, content)))));
+                .ifPresent(ws -> ws.send(GSON.toJson(WsServer.Response.message(message))));
     }
 
     public void onWsPayload(String message, WebSocket conn) {

@@ -23,9 +23,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.LinkedList;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 public class OstellaApi {
     private static final String OSU_AUTHORIZATION_HEADER = "X-Osu-Authorization";
@@ -121,6 +119,14 @@ public class OstellaApi {
         return getBase64BytesResponse(
                 "/users/" + uid + "/scores/deranked-best?" + encodeScoreRange(start, end),
                 "获取最好成绩失败",
+                null
+        );
+    }
+
+    public static Response<Base64Bytes> getReworkedBestResponse(long uid, String version) {
+        return getBase64BytesResponse(
+                "/users/" + uid + "/scores/bestof/recalculate?version=" + version,
+                "获取Rework最好成绩失败",
                 null
         );
     }
@@ -337,6 +343,49 @@ public class OstellaApi {
         }
     }
 
+    public static Score getScoreRaw(long id) {
+        try {
+            var builder = requestBuilder()
+                    .uri(URI.create(ENDPOINT + "/scores/" + id))
+                    .header("Accept", "application/json");
+
+            final HttpResponse<String> send = CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+
+            if (send.statusCode() != 200) {
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取成绩失败");
+            }
+
+            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
+            ApiUtil.ensureApiSuccess(r, "获取成绩失败");
+            final JsonObject data = r.getData().getAsJsonObject();
+
+            return GSON.fromJson(data, Score.class);
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
+    public static void removeScore(long scoreId, Long userId) {
+        try {
+            var builder = requestBuilder()
+                    .uri(URI.create(ENDPOINT + "/scores/" + scoreId + (userId != null ? "?user=" + userId : "")))
+                    .header("Accept", "application/json")
+                    .DELETE();
+
+            final HttpResponse<String> send = CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+
+            if (send.statusCode() != 200) {
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "删除成绩失败");
+            }
+
+            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
+            ApiUtil.ensureApiSuccess(r, "删除成绩失败");
+            final JsonObject data = r.getData().getAsJsonObject();
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
     public static Response<Base64Bytes> getScoreResponse(String scoreId) {
         return getBase64BytesResponse("/scores/" + scoreId, "获取成绩失败", null);
     }
@@ -493,12 +542,7 @@ public class OstellaApi {
         }
     }
 
-    @SuppressWarnings("unused")
-    public static ReplayTaskInfo createObscuredReplayRenderTask(long scoreId) {
-        return createObscuredReplayRenderTask(scoreId, null);
-    }
-
-    public static ReplayTaskInfo createObscuredReplayRenderTask(long scoreId, QqUploadRequest qqUpload) {
+    public static ReplayTaskInfo createObscuredReplayRenderTask(long scoreId, QqUploadRequest qqUpload, String skinName) {
         if (scoreId <= 0) {
             throw new IllegalArgumentException("成绩ID必须为正整数");
         }
@@ -506,7 +550,8 @@ public class OstellaApi {
         TimeDurationParser.TimeRange timeRange = getScoreHighlight(scoreId, 10);
         HttpRequest request = requestBuilder()
                 .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId
-                        + "?obscured=true" + timeRange.toQueryString()))
+                        + "?obscured=true" + timeRange.toQueryString()
+                        + "&skin=" + URLEncoder.encode(skinName, StandardCharsets.UTF_8)))
                 .header("Content-Type", "application/json")
                 .POST(renderRequestBody(qqUpload))
                 .build();
@@ -598,7 +643,7 @@ public class OstellaApi {
     }
 
     public static ReplayTaskInfo createBeatmapPreviewTask(long beatmapId, String mods, TimeDurationParser.TimeRange range,
-                                                          QqUploadRequest qqUpload) {
+                                                          QqUploadRequest qqUpload, String skin) {
         JsonObject body = new JsonObject();
         if (mods != null && !mods.isBlank()) {
             body.addProperty("mods", mods);
@@ -607,14 +652,13 @@ public class OstellaApi {
             body.add("qqUpload", GSON.toJsonTree(qqUpload));
         }
 
-        String rangeQuery = "?";
-
-        if (range != null) {
-            rangeQuery += range.toQueryString();
-        }
+        String rangeQuery = range == null
+                ? ""
+                : range == TimeDurationParser.TimeRange.ALL ? "&start=0" : range.toQueryString();
 
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/preview/" + beatmapId + rangeQuery))
+                .uri(URI.create(ENDPOINT + "/replays/renders/preview/" + beatmapId
+                        + "?skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8) + rangeQuery))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
@@ -622,7 +666,7 @@ public class OstellaApi {
     }
 
     public static ReplayTaskInfo createReplayShowcaseTask(long beatmapId, String[] scoreTargets,
-                                                          QqUploadRequest qqUpload) {
+                                                          QqUploadRequest qqUpload, String skin) {
         scoreTargets = scoreTargets == null ? new String[0] : scoreTargets;
 
         if (scoreTargets.length == 0) {
@@ -634,7 +678,7 @@ public class OstellaApi {
             body.add("qqUpload", GSON.toJsonTree(qqUpload));
         }
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/showcase/" + beatmapId))
+                .uri(URI.create(ENDPOINT + "/replays/renders/showcase/" + beatmapId + "?skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
@@ -650,13 +694,17 @@ public class OstellaApi {
 
     public static ReplayTaskInfo createReplayRenderTask(String scoreId,
                                                         TimeDurationParser.TimeRange timeRange,
-                                                        QqUploadRequest qqUpload) {
+                                                        QqUploadRequest qqUpload, String skin) {
         if (timeRange == null) {
             timeRange = getScoreHighlight(scoreId, 5);
         }
 
+        if (skin == null) skin = "default";
+
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId + "?" + timeRange.toQueryString()))
+                .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId + "?"
+                        + timeRange.toQueryString()
+                        + "&skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
                 .header("Content-Type", "application/json")
                 .POST(renderRequestBody(qqUpload))
                 .build();
@@ -695,9 +743,6 @@ public class OstellaApi {
         }
     }
 
-    /**
-     * 每个查找方法只请求一个接口；目标类型转换和记忆由指令处理方法决定。
-     */
     public static long lookupBeatmapInSet(long setId, long index, String auth) {
         return lookupTargetData("/beatmaps/lookup?ms=" + setId + "&i=" + index, auth, "查找谱面失败")
                 .get("beatmap_id").getAsLong();
@@ -1074,7 +1119,7 @@ public class OstellaApi {
 
             final RawResponse response = GSON.fromJson(send.body(), RawResponse.class);
             ApiUtil.ensureApiSuccess(response, "查找玩家失败");
-            final JsonObject data = ApiUtil.requireDataObject(response, "查找玩家响应缺少用户数据");
+            final JsonObject data = ApiUtil.requireDataObject(response, "未找到玩家");
 
             return Response.<User>fromHeaders(send.headers())
                     .content(GSON.fromJson(data, User.class))
@@ -1118,10 +1163,40 @@ public class OstellaApi {
         }
     }
 
-    public static ReplayUploadInfo uploadReplay(byte[] replayBytes) {
+    public static Set<String> listReplaySkins() {
         try {
             HttpRequest request = requestBuilder()
-                    .uri(URI.create(ENDPOINT + "/replays/upload"))
+                    .uri(URI.create(ENDPOINT + "/replays/skins"))
+                    .timeout(Duration.ofSeconds(5))
+                    .header("Content-Type", "application/json")
+                    .GET()
+                    .build();
+
+            final HttpResponse<String> send = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (send.statusCode() != 200) {
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取皮肤失败");
+            }
+
+            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
+            ApiUtil.ensureApiSuccess(r, "获取皮肤失败");
+            final JsonArray data = r.getData().getAsJsonObject().get("skins").getAsJsonArray();
+
+            Set<String> skins = new HashSet<>();
+            for (JsonElement datum : data) {
+                skins.add(datum.getAsString());
+            }
+
+            return skins;
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
+    public static ReplayUploadInfo uploadReplay(byte[] replayBytes, Long userId) {
+        try {
+            HttpRequest request = requestBuilder()
+                    .uri(URI.create(ENDPOINT + "/replays/upload" + (userId != null ? "?user=" + userId : "")))
                     .POST(HttpRequest.BodyPublishers.ofByteArray(replayBytes))
                     .build();
 
