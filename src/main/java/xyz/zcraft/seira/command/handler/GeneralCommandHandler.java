@@ -282,6 +282,11 @@ public final class GeneralCommandHandler {
         }
 
         var text = Resolver.parseQqMeme(ctx.query()).trim();
+
+        for (Map.Entry<String, String> nicks : ctx.nicks().entrySet()) {
+            text = text.replaceAll("<@" + nicks.getKey() + ">", nicks.getValue());
+        }
+
         final String[] lines = text.split("\n");
         if (text.length() > 100
                 || lines.length > 8

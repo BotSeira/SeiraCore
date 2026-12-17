@@ -34,12 +34,12 @@ import java.util.function.Consumer;
 public final class ResponsesClient {
     private static final Logger requestLogger = LogManager.getLogger("AgentRequestsLogger");
     private static final Logger agentLogger = LogManager.getLogger("AgentLogger");
-    private final HttpClient CLIENT;
-    private final URI endpoint;
-    private final String apiKey;
-    private final AgentConfig.Models models;
-    private final Duration timeout;
-    private final AgentConfig config;
+    private HttpClient CLIENT;
+    private URI endpoint;
+    private String apiKey;
+    private AgentConfig.Models models;
+    private Duration timeout;
+    private AgentConfig config;
 
     public ResponsesClient(AgentConfig config) {
         this.config = config;
@@ -88,6 +88,21 @@ public final class ResponsesClient {
         if (content.isBlank()) return null;
         String role = item.has("role") && "assistant".equals(item.get("role").getAsString()) ? "assistant" : "user";
         return new AgentInput.Text(role, content);
+    }
+
+    public void reloadConfig(AgentConfig config) {
+        this.config = config;
+        this.endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/responses");
+        this.apiKey = config.apiKey();
+        this.models = config.models();
+        this.timeout = Duration.ofSeconds(config.timeoutSeconds());
+        final ProxySelector proxySelector = config.proxy().enabled()
+                ? ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port()))
+                : ProxySelector.getDefault();
+
+        this.CLIENT.close();
+
+        this.CLIENT = HttpClient.newBuilder().connectTimeout(timeout).proxy(proxySelector).build();
     }
 
     Response create(

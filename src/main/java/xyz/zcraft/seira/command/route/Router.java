@@ -386,7 +386,7 @@ public class Router {
             }
 
             CommandParser.ParseResult parseResult = commandParser.parse(
-                    rawContent, userId, groupId, messageId, nickname, groupNickname, memberRole
+                    rawContent, userId, groupId, messageId, nickname, groupNickname, memberRole, nicks
             );
 
             if (parseResult.status() == CommandParser.ParseResult.Status.IGNORED) {
