@@ -2,6 +2,7 @@ package xyz.zcraft.seira.addpp;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import xyz.zcraft.osu.parser.data.ScoreAttributes;
 
 import java.io.IOException;
 import java.net.URI;
@@ -47,25 +48,21 @@ public final class AddPpApi {
             if (projection == null || projection.status() == null
                     || !java.util.Set.of("UNCHANGED", "COVERED", "HIGH_PP", "LOW_PP").contains(projection.status())
                     || (!"UNCHANGED".equals(projection.status()) && (projection.rank() == null || projection.rank() < 1)))
-                throw new IllegalStateException("排名估算数据缺失，请同步更新 oStella。");
+                throw new IllegalStateException("结果解析失败");
 
             return result;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("PP 估算请求被中断。", e);
         } catch (IOException e) {
-            throw new IllegalStateException("无法连接 oStella，这可能是因为后端正在更新...", e);
+            throw new IllegalStateException("无法连接至API，这可能是因为后端正在更新...", e);
         }
     }
 
     public record RankProjection(Long rank, String status, String updatedAt, boolean stale) {
     }
 
-    public record Hits(int great, int ok, int meh, int misses, int combo, double accuracy) {
-    }
-
-    public record MapResult(long id, String title, String difficulty, String mods, double stars, int maxCombo,
-                            Hits hits) {
+    public record MapResult(long id, String title, String difficulty, ScoreAttributes attr) {
     }
 
     public record Result(String username, long userId, Long rank, double beforePp, double afterPp, double change,

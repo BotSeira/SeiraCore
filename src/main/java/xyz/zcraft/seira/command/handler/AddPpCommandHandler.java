@@ -1,5 +1,7 @@
 package xyz.zcraft.seira.command.handler;
 
+import xyz.zcraft.osu.model.ModSettings;
+import xyz.zcraft.osu.parser.data.beatmap.DifficultyAttributes;
 import xyz.zcraft.seira.addpp.AddPpApi;
 import xyz.zcraft.seira.addpp.AddPpQuery;
 import xyz.zcraft.seira.api.OstellaApi;
@@ -38,13 +40,16 @@ public final class AddPpCommandHandler {
         text.append(String.format(Locale.ROOT, "玩家 `%s` 如果新增成绩：%.2fpp × %d", result.username(), result.scorePp(), result.count()));
         if (result.map() != null) {
             var map = result.map();
-            var hit = map.hits();
+            var attr = map.attr();
+            var state = attr.state();
             text.append("\n> ").append(escape(map.title())).append("\n> [").append(escape(map.difficulty())).append("]");
+            final DifficultyAttributes diff = attr.difficulty();
             text.append(String.format(Locale.ROOT, "\n> +%s · %.2f★ \n> %.4f%% · %dx/%dx\n300/100/50/Miss：%d/%d/%d/%d",
-                    map.mods().isEmpty() ? "NM" : map.mods(), map.stars(), hit.accuracy(), hit.combo(), map.maxCombo(),
-                    hit.great(), hit.ok(), hit.meh(), hit.misses()));
+                    attr.mods().isEmpty() ? "NM" : ModSettings.format(attr.mods()),
+                    diff.starRating(), attr.accuracy(), diff.maxCombo(), attr.state().maxCombo(),
+                    state.n300(), state.n100(), state.n50(), state.misses()));
             if (result.replaced())
-                text.append("\n> 同图已有 BP：取更高 PP 替换，不重复计入。");
+                text.append("\n> (替换同图已有BP)");
         } else {
             text.append("\n> (视为不同谱面的新成绩)");
         }
@@ -61,8 +66,8 @@ public final class AddPpCommandHandler {
                 if (result.rank() != null && result.rank() > 0)
                     text.append(" (+").append(result.rank() - next).append(")");
             } else if ("HIGH_PP".equals(projection.status())) {
-                text.append(projection.rank() == 1 ? "预计 #1" : "预计 #" + projection.rank() + " 或更靠前");
-            } else text.append("预计在 #").append(projection.rank()).append(" 之后");
+                text.append(projection.rank() == 1 ? "~#1" : "<#" + projection.rank());
+            } else text.append(">#").append(projection.rank());
         }
         if (result.positions() != null && !result.positions().isEmpty()) {
             int first = result.positions().getFirst(), last = result.positions().getLast();
