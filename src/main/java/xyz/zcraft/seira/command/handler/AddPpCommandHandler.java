@@ -46,7 +46,7 @@ public final class AddPpCommandHandler {
             final DifficultyAttributes diff = attr.difficulty();
             text.append(String.format(Locale.ROOT, "\n> +%s · %.2f★ \n> %.4f%% · %dx/%dx\n300/100/50/Miss：%d/%d/%d/%d",
                     attr.mods().isEmpty() ? "NM" : ModSettings.format(attr.mods()),
-                    diff.starRating(), attr.accuracy(), diff.maxCombo(), attr.state().maxCombo(),
+                    diff.starRating(), attr.accuracy() * 100, diff.maxCombo(), attr.state().maxCombo(),
                     state.n300(), state.n100(), state.n50(), state.misses()));
             if (result.replaced())
                 text.append("\n> (替换同图已有BP)");

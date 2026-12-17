@@ -6,7 +6,7 @@
 
     <groupId>com.github.BotSeira</groupId>
     <artifactId>SeiraCore</artifactId>
-    <version>1.14.6</version>
+    <version>1.14.7</version>
 
     <properties>
         <maven.compiler.source>25</maven.compiler.source>
@@ -206,7 +206,7 @@
         <dependency>
             <groupId>com.github.BotSeira</groupId>
             <artifactId>osuParser</artifactId>
-            <version>v1.9.0</version>
+            <version>v1.10.1</version>
         </dependency>
     </dependencies>
 </project>

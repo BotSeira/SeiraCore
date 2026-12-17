@@ -548,6 +548,9 @@ public final class ReplyFactory {
             String username = getScoreField(score, "username");
             String rank = getScoreField(score, "rank");
             String accuracy = getScoreField(score, "accuracy");
+            if (accuracy != null && score.get("accuracy").getAsJsonPrimitive().isNumber()) {
+                accuracy = String.format(Locale.ROOT, "%.2f%%", score.get("accuracy").getAsDouble() * 100);
+            }
             String pp = getScoreField(score, "pp");
             String id = getScoreField(score, "id");
 
