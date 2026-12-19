@@ -36,6 +36,7 @@ public class SqliteDatabase {
                     RankGuessRecordStore.createTablesIfNeeded(connection);
                     NoticeTrackerStore.createTablesIfNeeded(connection);
                     McServerStore.createTablesIfNeeded(connection);
+                    McRconStore.createTablesIfNeeded(connection);
                     connection.commit();
                 }
                 initializedDbPath = dbPath;

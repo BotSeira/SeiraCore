@@ -264,6 +264,8 @@ public class Router {
                 .register(generalCommands::handleNotice, "notice")
                 .register(aiChatHandler::handleAi, "ai")
                 .register(minecraftCommands::handleMc, "mc")
+                .register(minecraftCommands::handleMcRcon, "mcrcon")
+                .register(minecraftCommands::handleMcExec, "mcexec")
                 .register(minecraftCommands::handleMcBind, "mcbind")
                 .register(generalCommands::handleBurningText, "burning", "burn", "🔥")
                 .register(generalCommands::handleRemoveMember, "rm")

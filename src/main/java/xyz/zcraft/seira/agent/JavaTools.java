@@ -7,7 +7,9 @@ import xyz.zcraft.seira.bot.data.SetMemberMuteState;
 import xyz.zcraft.seira.bot.data.msg.CardMessage;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
 import xyz.zcraft.seira.config.AgentConfig;
+import xyz.zcraft.seira.db.McRconStore;
 import xyz.zcraft.seira.db.UserDataStore;
+import xyz.zcraft.seira.util.RconClient;
 
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
@@ -31,6 +33,7 @@ class JavaTools {
         registerMessageCardTool(registry);
         registerBalanceTool(registry, config);
         registerImageReadTool(registry);
+        registerMinecraftTools(registry, config);
     }
 
     private static void registerMessageCardTool(ToolRegistry registry) {
@@ -604,6 +607,46 @@ class JavaTools {
                         ));
                     }
                 })
+        );
+    }
+
+    private static void registerMinecraftTools(ToolRegistry registry, AgentConfig config) {
+        registry.register(new ToolRegistry.Tool(
+                        "rcon_minecraft_server",
+                        "使用当前群组绑定的 Minecraft 服务器 RCON 远程执行控制台指令。",
+                        ToolSchema.object()
+                                .property("command", ToolSchema.string().description("要执行的指令"))
+                                .additionalProperties(false)
+                                .required("command").toJson(),
+                        Set.of(),
+                        Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
+                        (data, context) -> {
+                            String groupId = context.conversationId();
+                            if (groupId == null || groupId.isBlank()) {
+                                throw new IllegalArgumentException("Group context is required");
+                            }
+
+                            final String cmd = data.get("command").getAsString();
+
+                            final McRconStore.GroupRconConfig rcon = McRconStore.getGroupBoundServer(groupId);
+
+                            if (rcon == null) {
+                                return GSON.toJsonTree(Map.of("error", "Group not bound"));
+                            }
+
+                            if (!rcon.allowAi()) {
+                                return GSON.toJsonTree(Map.of("error", "Group rcon configuration does not allow agent to operate"));
+                            }
+
+                            try (RconClient client = new RconClient(rcon.serverHost(), rcon.serverPort())) {
+                                client.authenticate(rcon.rconSecret());
+                                final String result = client.execute(cmd);
+                                return GSON.toJsonTree(Map.of("command", cmd, "result", result));
+                            } catch (Exception e) {
+                                return GSON.toJsonTree(Map.of("error", "Command execution failed: " + e.getMessage()));
+                            }
+                        }
+                )
         );
     }
 }

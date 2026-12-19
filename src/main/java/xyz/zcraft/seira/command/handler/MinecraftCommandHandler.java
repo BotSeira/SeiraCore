@@ -11,8 +11,11 @@ import xyz.zcraft.seira.command.TaskCoordinator;
 import xyz.zcraft.seira.command.parse.Resolver;
 import xyz.zcraft.seira.command.parse.TargetResolver;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
+import xyz.zcraft.seira.db.McRconStore;
 import xyz.zcraft.seira.services.McMessageService;
+import xyz.zcraft.seira.util.RconClient;
 
+import java.io.IOException;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
@@ -110,8 +113,103 @@ public class MinecraftCommandHandler {
             return;
         }
 
+        if (ctx.permissionLevel() < Context.Permission.ADMIN && !adminAuthorizer.test(ctx.senderUserId())) {
+            ctx.sendReply(at(ctx) + "你没有权限执行此命令喵。");
+            return;
+        }
+
         final String code = mcMessageService.createBindingTask(ctx.groupId());
 
         ctx.sendReply(at(ctx) + "请在 Minecraft 中输入以下指令以绑定服务器：`/chatforwarder bind " + code + "`");
+    }
+
+    public void handleMcRcon(Context ctx) {
+        if (ctx.argumentCount() == 0) {
+            ctx.sendReply(at(ctx) + "用法：/mcrcon <bind/unbind> [参数]");
+            return;
+        }
+
+        if (!ctx.inGroup()) {
+            ctx.sendReply(at(ctx) + "此命令只能在群聊中使用。");
+            return;
+        }
+
+        if (ctx.permissionLevel() < Context.Permission.ADMIN && !adminAuthorizer.test(ctx.senderUserId())) {
+            ctx.sendReply(at(ctx) + "你没有权限执行此命令喵。");
+            return;
+        }
+
+        if ("unbind".equals(ctx.argument(0))) {
+            final McRconStore.GroupRconConfig current = McRconStore.getGroupBoundServer(ctx.groupId());
+            if (current == null) {
+                ctx.sendReply(at(ctx) + "当前群组没有已生效的绑定喵。");
+            } else {
+                McRconStore.unbindGroup(ctx.groupId());
+                ctx.sendReply(at(ctx) + "已解绑 RCON: `%s:%d`".formatted(current.serverHost(), current.serverPort()));
+            }
+        } else if ("bind".equals(ctx.argument(0))) {
+            if (ctx.argumentCount() != 5) {
+                ctx.sendReply(at(ctx) + "用法: /mcrcon bind <服务器地址> <RCON端口> <RCON密码> <true/false>");
+                return;
+            }
+
+            try {
+                Integer.parseInt(ctx.argument(2));
+            } catch (NumberFormatException e) {
+                ctx.sendReply(at(ctx) + "用法: /mcrcon bind <服务器地址> <RCON端口> <RCON密码> <true/false>");
+                return;
+            }
+
+            McRconStore.bindGroup(
+                    ctx.groupId(),
+                    ctx.argument(1),
+                    Integer.parseInt(ctx.argument(2)),
+                    ctx.argument(3),
+                    Boolean.parseBoolean(ctx.argument(4))
+            );
+            ctx.sendReply(at(ctx) + "已绑定 RCON: `%s:%d`".formatted(ctx.argument(1), Integer.parseInt(ctx.argument(2))));
+        }
+    }
+
+    public void handleMcExec(Context ctx) {
+        if (ctx.argumentCount() == 0) {
+            ctx.sendReply(at(ctx) + "用法：/mcexec <指令>");
+            return;
+        }
+
+        if (!ctx.inGroup()) {
+            ctx.sendReply(at(ctx) + "此命令只能在群聊中使用。");
+            return;
+        }
+
+        if (ctx.permissionLevel() < Context.Permission.ADMIN && !adminAuthorizer.test(ctx.senderUserId())) {
+            ctx.sendReply(at(ctx) + "你没有权限执行此命令喵。");
+            return;
+        }
+
+        final McRconStore.GroupRconConfig current = McRconStore.getGroupBoundServer(ctx.groupId());
+        if (current == null) {
+            ctx.sendReply(at(ctx) + "当前群组没有已生效的绑定喵。");
+            return;
+        }
+
+        try (RconClient client = new RconClient(current.serverHost(), current.serverPort())) {
+            client.authenticate(current.rconSecret());
+            final String result = client.execute(ctx.query());
+            ctx.sendReply(at(ctx) + """
+                    已执行指令:
+                    ```text
+                    %s
+                    ```
+                    
+                    返回结果:
+                    
+                    ```text
+                    %s
+                    ```
+                    """.formatted(ctx.query(), result).trim());
+        } catch (IOException e) {
+            ctx.sendReply(at(ctx) + "指令执行失败:\n```" + e.getMessage() + "\n```");
+        }
     }
 }
