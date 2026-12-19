@@ -639,7 +639,9 @@ class JavaTools {
                             }
 
                             try (RconClient client = new RconClient(rcon.serverHost(), rcon.serverPort())) {
-                                client.authenticate(rcon.rconSecret());
+                                if (!client.authenticate(rcon.rconSecret())) {
+                                    throw new IllegalStateException("Rcon authentication failed");
+                                }
                                 final String result = client.execute(cmd);
                                 return GSON.toJsonTree(Map.of("command", cmd, "result", result));
                             } catch (Exception e) {

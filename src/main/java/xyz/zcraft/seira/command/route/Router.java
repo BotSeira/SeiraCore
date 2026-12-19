@@ -409,7 +409,9 @@ public class Router {
 
                 if (beingAt && activatedAi) {
                     if (!AiPermission.doUseLegacy()) {
-                        aiChatHandler.handleChat(parseResult.context().withReplies(replies), msgToRecord, attachments, msgElems);
+                        aiChatHandler.handleChat(parseResult.context()
+                                .withRecorder(s -> mcMessageService.tryForwardMessage(groupId, "Seira", s, nicks))
+                                .withReplies(replies), msgToRecord, attachments, msgElems);
                     } else {
                         legacyAiChatHandler.handleChat(
                                 parseResult.context()

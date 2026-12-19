@@ -86,6 +86,7 @@ public class McMessageService implements AutoCloseable {
     public void tryForwardMessage(String groupId, String username, String content, Map<String, String> nicks) {
         for (Map.Entry<String, String> entry : nicks.entrySet()) {
             content = content.replaceAll("<@" + entry.getKey() + ">", "@" + entry.getValue());
+            content = content.replaceAll("<qqbot-at-user id=\"%s\" /> ".formatted(entry.getKey()), "@" + entry.getValue());
         }
         final String message = "[%s] %s".formatted(username, content);
         Optional.ofNullable(McServerStore.getGroupBoundId(groupId))

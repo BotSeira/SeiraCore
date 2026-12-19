@@ -44,7 +44,7 @@ public class RconClient implements AutoCloseable {
     private Packet readPacket() throws IOException {
         int length = Integer.reverseBytes(in.readInt());
 
-        if (length < 10 || length > 1024 * 1024)
+        if (length < 10)
             throw new IOException("Invalid packet length: " + length);
 
         byte[] data = new byte[length];
@@ -62,20 +62,17 @@ public class RconClient implements AutoCloseable {
         if (buffer.getShort() != 0)
             throw new IOException("Invalid packet terminator");
 
-        return new Packet(id, type,
-                new String(payload, StandardCharsets.UTF_8));
+        return new Packet(id, type, new String(payload, StandardCharsets.UTF_8));
     }
 
-    public synchronized boolean authenticate(String password)
-            throws IOException {
+    public synchronized boolean authenticate(String password) throws IOException {
         int id = sendPacket(3, password);
         Packet response = readPacket();
 
         return response.id() == id && response.type() == 2;
     }
 
-    public synchronized String execute(String command)
-            throws IOException {
+    public synchronized String execute(String command) throws IOException {
         int id = sendPacket(2, command);
         Packet response = readPacket();
 
