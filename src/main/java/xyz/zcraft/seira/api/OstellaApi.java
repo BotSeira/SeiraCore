@@ -139,6 +139,14 @@ public class OstellaApi {
         );
     }
 
+    public static Response<Base64Bytes> getUserEtxResponse(long uid) {
+        return getBase64BytesResponse(
+                "/users/" + uid + "/etx",
+                "获取玩家 ETX 失败",
+                null
+        );
+    }
+
     public static Response<Base64Bytes> getUserCardResponse(long uid) {
         return getBase64BytesResponse(
                 "/users/" + uid + "/card",

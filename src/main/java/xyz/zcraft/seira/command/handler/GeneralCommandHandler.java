@@ -75,6 +75,16 @@ public final class GeneralCommandHandler {
         }
     }
 
+    public void handleUserEtx(Context ctx) {
+        String player = resolver.player(ctx.argumentCount() == 0 ? null : ctx.argument(0), ctx.senderUserId());
+
+        try (var _ = taskCoordinator.beginRequest(ctx, "User Etx")) {
+            long uid = OstellaApi.resolveUid(player);
+            var response = OstellaApi.getUserEtxResponse(uid);
+            ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
+        }
+    }
+
     public void handleRemoveMember(Context ctx) {
         if (!ctx.inGroup()) {
             ctx.sendReply(at(ctx) + "本指令仅能在群组中使用喵。");

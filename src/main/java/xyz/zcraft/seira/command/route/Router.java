@@ -240,6 +240,7 @@ public class Router {
                 .register(socialCommands::handleLeaderboard, "lb")
                 .register(generalCommands::handleStat, "stat")
                 .register(generalCommands::handleUserInfo, "u")
+                .register(generalCommands::handleUserEtx, "etx")
                 .register(generalCommands::handleUserStat, "ux")
                 .register(generalCommands::handleUserAvatar, "o")
                 .register(generalCommands::handleLuck, "luck")
