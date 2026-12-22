@@ -42,7 +42,7 @@ public final class ResponsesClient {
     private HttpClient CLIENT;
     private URI endpoint;
     private String apiKey;
-    private AgentConfig.Models models;
+    private volatile AgentConfig.Models models;
     private Duration timeout;
     private AgentConfig config;
 
@@ -126,6 +126,14 @@ public final class ResponsesClient {
                 return error;
             }
         };
+    }
+
+    AgentConfig.Models models() {
+        return models;
+    }
+
+    void reloadModels(AgentConfig.Models models) {
+        this.models = models;
     }
 
     public void reloadConfig(AgentConfig config) {

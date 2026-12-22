@@ -19,14 +19,17 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 class JavaTools {
     private static final Gson GSON = new Gson();
 
-    static void register(ToolRegistry registry, AgentConfig config) {
-        registerImageTools(registry, config);
+    static void register(ToolRegistry registry, AgentConfig config, SkillRegistry skills,
+                         Supplier<AgentConfig.Models> models) {
+        registerSkillTools(registry, skills);
+        registerImageTools(registry, config, models);
         registerGroupTools(registry);
         registerUserTools(registry);
         registerFileTools(registry);
@@ -34,6 +37,30 @@ class JavaTools {
         registerBalanceTool(registry, config);
         registerImageReadTool(registry);
         registerMinecraftTools(registry, config);
+    }
+
+    private static void registerSkillTools(ToolRegistry registry, SkillRegistry skills) {
+        registry.register(new ToolRegistry.Tool(
+                "read_skill",
+                "读取指定 Skill 的完整 SKILL.md 指令。",
+                ToolSchema.object()
+                        .property("name", ToolSchema.string().description("Skill 目录名"))
+                        .required("name").additionalProperties(false).toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (args, context) -> new JsonPrimitive(skills.read(args.get("name").getAsString(), "SKILL.md"))
+        ));
+        registry.register(new ToolRegistry.Tool(
+                "read_skill_file",
+                "读取指定 Skill 目录内的 UTF-8 文本文件。",
+                ToolSchema.object()
+                        .property("name", ToolSchema.string().description("Skill 目录名"))
+                        .property("path", ToolSchema.string().description("相对 Skill 目录的文件路径，如 references/format.md"))
+                        .required("name", "path").additionalProperties(false).toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (args, context) -> new JsonPrimitive(skills.read(args.get("name").getAsString(), args.get("path").getAsString()))
+        ));
     }
 
     private static void registerMessageCardTool(ToolRegistry registry) {
@@ -419,7 +446,8 @@ class JavaTools {
         );
     }
 
-    private static void registerImageTools(ToolRegistry registry, AgentConfig config) {
+    private static void registerImageTools(ToolRegistry registry, AgentConfig config,
+                                           Supplier<AgentConfig.Models> models) {
         registry.register(new ToolRegistry.Tool(
                 "generate_image",
                 "根据提示词生成一张图片并发送到当前会话。",
@@ -431,13 +459,13 @@ class JavaTools {
                 Set.of(),
                 Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
                 (args, context) -> {
-                    if (config.models().image() == null) {
+                    String model = models.get().image();
+                    if (model == null) {
                         return GSON.toJsonTree(Map.of("error", "Image model is not configured"));
                     }
 
                     String prompt = args.get("prompt").getAsString();
                     if (prompt.isBlank()) throw new IllegalArgumentException("Prompt is required");
-                    String model = config.models().image();
                     if (model.isBlank()) {
                         throw new IllegalStateException("Image model is not configured");
                     }
@@ -493,13 +521,13 @@ class JavaTools {
                 Set.of(),
                 Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
                 (args, context) -> {
-                    if (config.models().edit() == null) {
+                    String model = models.get().edit();
+                    if (model == null) {
                         return GSON.toJsonTree(Map.of("error", "Image edit model is not configured"));
                     }
 
                     String prompt = args.get("prompt").getAsString();
                     if (prompt.isBlank()) throw new IllegalArgumentException("Prompt is required");
-                    String model = config.models().edit();
                     if (model.isBlank()) {
                         throw new IllegalStateException("Image edit model is not configured");
                     }

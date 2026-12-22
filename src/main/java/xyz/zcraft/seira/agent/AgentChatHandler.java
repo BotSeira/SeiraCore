@@ -8,6 +8,7 @@ import xyz.zcraft.seira.bot.data.msg.PendingMessage;
 import xyz.zcraft.seira.command.Context;
 import xyz.zcraft.seira.config.AgentConfig;
 import xyz.zcraft.seira.config.AsteroidConfig;
+import xyz.zcraft.seira.config.ConfigLoader;
 import xyz.zcraft.seira.config.OstellaConfig;
 import xyz.zcraft.seira.services.AiPermission;
 import xyz.zcraft.seira.util.ResourceUtil;
@@ -30,6 +31,8 @@ public final class AgentChatHandler implements AutoCloseable {
     private final Predicate<String> administrator;
     private final AgentConfig settings;
     private final ToolRegistry tools;
+    private final SkillRegistry skills = new SkillRegistry(Path.of("data", "agent-skills"));
+    private final ResponsesClient client;
     private final AgentEngine engine;
     private final Function<String, GroupBotState> botStateGetter;
     private final Set<String> consented = new HashSet<>();
@@ -48,18 +51,20 @@ public final class AgentChatHandler implements AutoCloseable {
             settings = conf;
 
             if (settings.enabled()) {
-                JavaTools.register(tools, settings);
+                client = new ResponsesClient(settings);
+                JavaTools.register(tools, settings, skills, client::models);
                 ServiceToolDefinitions.register(new ServiceTools(tools, ostella, asteroid, osuToken));
-                reload();
+                reloadResources();
                 engine = new AgentEngine(
                         settings,
-                        new ResponsesClient(settings),
+                        client,
                         tools,
                         () -> prompt,
                         new ConversationStore(Path.of("data", "agent-conversations")),
                         this::enabled
                 );
             } else {
+                client = null;
                 engine = null;
             }
         } catch (IOException e) {
@@ -144,12 +149,27 @@ public final class AgentChatHandler implements AutoCloseable {
         return engine != null && AiPermission.isActivated(groupId);
     }
 
-    public void reload() throws IOException {
+    public synchronized void reload() throws IOException {
+        if (client == null) throw new IOException("Agent is disabled");
+        AgentConfig next;
+        try {
+            next = ConfigLoader.loadConfig().agent();
+        } catch (RuntimeException e) {
+            throw new IOException("Cannot load config.yml", e);
+        }
+        if (next == null || next.models() == null || next.models().chat() == null || next.models().chat().isBlank()) {
+            throw new IOException("Missing agent.models.chat in config.yml");
+        }
+        reloadResources();
+        client.reloadModels(next.models());
+    }
+
+    private void reloadResources() throws IOException {
         String nextPrompt = Files.readString(Path.of(settings.promptFile()));
         if (nextPrompt.isBlank()) throw new IllegalArgumentException("Agent prompt is empty");
 
         HttpTools.reload(Path.of(settings.toolsFile()), tools);
-        prompt = nextPrompt;
+        prompt = nextPrompt + skills.reload();
 
         AiPermission.loadFromFile();
     }
