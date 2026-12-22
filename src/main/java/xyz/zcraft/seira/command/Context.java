@@ -137,7 +137,8 @@ public record Context(
 
     private void record(PendingMessage message) {
         if (message == null || recorder == null) return;
-        recorder.accept(message.getRealContent());
+        String content = message.getRealContent();
+        if (content != null) recorder.accept(content);
     }
 
     public static class Permission {
