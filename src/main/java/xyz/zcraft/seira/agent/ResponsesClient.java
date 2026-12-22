@@ -42,15 +42,14 @@ public final class ResponsesClient {
     private HttpClient CLIENT;
     private URI endpoint;
     private String apiKey;
-    private volatile AgentConfig.Models models;
+    private volatile ModelSelection selection;
     private Duration timeout;
     private AgentConfig config;
-
     public ResponsesClient(AgentConfig config) {
         this.config = config;
         this.endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/responses");
         this.apiKey = config.apiKey();
-        this.models = config.models();
+        reloadModels(config);
         this.timeout = Duration.ofSeconds(config.timeoutSeconds());
         final ProxySelector proxySelector = config.proxy().enabled()
                 ? ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port()))
@@ -128,19 +127,19 @@ public final class ResponsesClient {
         };
     }
 
-    AgentConfig.Models models() {
-        return models;
+    ModelSelection selection() {
+        return selection;
     }
 
-    void reloadModels(AgentConfig.Models models) {
-        this.models = models;
+    void reloadModels(AgentConfig config) {
+        selection = new ModelSelection(config.models(), config.modelRoutes());
     }
 
     public void reloadConfig(AgentConfig config) {
         this.config = config;
         this.endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/responses");
         this.apiKey = config.apiKey();
-        this.models = config.models();
+        reloadModels(config);
         this.timeout = Duration.ofSeconds(config.timeoutSeconds());
         final ProxySelector proxySelector = config.proxy().enabled()
                 ? ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port()))
@@ -156,7 +155,7 @@ public final class ResponsesClient {
             Consumer<String> onMessage, UUID sessionUuid
     ) throws Exception {
         JsonObject body = new JsonObject();
-        body.addProperty("model", models.chat());
+        body.addProperty("model", selection.models().chat());
         body.addProperty("instructions", instructions);
         body.addProperty("stream", true);
         body.addProperty("store", true);
@@ -292,6 +291,9 @@ public final class ResponsesClient {
                 throw new IOException("Responses stream ended without completion");
             }
         }
+    }
+
+    record ModelSelection(AgentConfig.Models models, AgentConfig.ModelRoutes routes) {
     }
 
     record Response(String id, List<OutputItem> output) {

@@ -27,9 +27,9 @@ class JavaTools {
     private static final Gson GSON = new Gson();
 
     static void register(ToolRegistry registry, AgentConfig config, SkillRegistry skills,
-                         Supplier<AgentConfig.Models> models) {
+                         Supplier<ResponsesClient.ModelSelection> selection) {
         registerSkillTools(registry, skills);
-        registerImageTools(registry, config, models);
+        registerImageTools(registry, config, selection);
         registerGroupTools(registry);
         registerUserTools(registry);
         registerFileTools(registry);
@@ -447,7 +447,7 @@ class JavaTools {
     }
 
     private static void registerImageTools(ToolRegistry registry, AgentConfig config,
-                                           Supplier<AgentConfig.Models> models) {
+                                           Supplier<ResponsesClient.ModelSelection> selection) {
         registry.register(new ToolRegistry.Tool(
                 "generate_image",
                 "根据提示词生成一张图片并发送到当前会话。",
@@ -458,55 +458,7 @@ class JavaTools {
                         .toJson(),
                 Set.of(),
                 Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
-                (args, context) -> {
-                    String model = models.get().image();
-                    if (model == null) {
-                        return GSON.toJsonTree(Map.of("error", "Image model is not configured"));
-                    }
-
-                    String prompt = args.get("prompt").getAsString();
-                    if (prompt.isBlank()) throw new IllegalArgumentException("Prompt is required");
-                    if (model.isBlank()) {
-                        throw new IllegalStateException("Image model is not configured");
-                    }
-                    JsonObject body = new JsonObject();
-                    body.addProperty("model", model);
-                    body.addProperty("prompt", prompt);
-                    body.addProperty("n", 1);
-                    Duration timeout = Duration.ofSeconds(config.timeoutSeconds());
-                    ProxySelector proxy = config.proxy().enabled()
-                            ? ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port()))
-                            : ProxySelector.getDefault();
-                    URI endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/images/generations");
-                    HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(timeout)
-                            .header("Authorization", "Bearer " + config.apiKey())
-                            .header("Content-Type", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-                    try (HttpClient client = HttpClient.newBuilder().connectTimeout(timeout).proxy(proxy).build()) {
-                        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-                        if (response.statusCode() / 100 != 2) {
-                            throw new IllegalStateException("Image generation HTTP status " + response.statusCode());
-                        }
-                        JsonArray data = JsonParser.parseString(response.body()).getAsJsonObject().getAsJsonArray("data");
-                        if (data == null || data.isEmpty()) {
-                            throw new IllegalStateException("Image generation returned no image");
-                        }
-                        JsonObject image = data.get(0).getAsJsonObject();
-                        PendingMessage message;
-                        if (image.has("b64_json") && !image.get("b64_json").isJsonNull()
-                                && !image.get("b64_json").getAsString().isBlank()) {
-                            message = PendingMessage.ofImageBase64(image.get("b64_json").getAsString());
-                        } else if (image.has("url") && !image.get("url").isJsonNull()
-                                && !image.get("url").getAsString().isBlank()) {
-                            message = PendingMessage.ofFileUrl(image.get("url").getAsString());
-                            message.setFileType(PendingMessage.FILE_TYPE_IMAGE);
-                        } else {
-                            throw new IllegalStateException("Image generation returned no image data or URL");
-                        }
-                        context.notice().accept(message);
-                        return GSON.toJsonTree(Map.of("sent", true));
-                    }
-                })
+                (args, context) -> ImageTool.execute(config, selection.get(), false, args, context))
         );
 
         registry.register(new ToolRegistry.Tool(
@@ -520,65 +472,7 @@ class JavaTools {
                         .toJson(),
                 Set.of(),
                 Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
-                (args, context) -> {
-                    String model = models.get().edit();
-                    if (model == null) {
-                        return GSON.toJsonTree(Map.of("error", "Image edit model is not configured"));
-                    }
-
-                    String prompt = args.get("prompt").getAsString();
-                    if (prompt.isBlank()) throw new IllegalArgumentException("Prompt is required");
-                    if (model.isBlank()) {
-                        throw new IllegalStateException("Image edit model is not configured");
-                    }
-                    JsonObject body = new JsonObject();
-                    body.addProperty("model", model);
-                    body.addProperty("prompt", prompt);
-                    body.addProperty("n", 1);
-                    String imageUrl = args.get("image_url").getAsString();
-                    URI imageUri = URI.create(imageUrl);
-                    if (!"http".equalsIgnoreCase(imageUri.getScheme()) && !"https".equalsIgnoreCase(imageUri.getScheme())) {
-                        throw new IllegalArgumentException("Image URL must use HTTP(S)");
-                    }
-                    JsonObject inputImage = new JsonObject();
-                    inputImage.addProperty("image_url", imageUrl);
-                    JsonArray images = new JsonArray();
-                    images.add(inputImage);
-                    body.add("images", images);
-                    Duration timeout = Duration.ofSeconds(config.timeoutSeconds());
-                    ProxySelector proxy = config.proxy().enabled()
-                            ? ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port()))
-                            : ProxySelector.getDefault();
-                    URI endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/images/edits");
-                    HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(timeout)
-                            .header("Authorization", "Bearer " + config.apiKey())
-                            .header("Content-Type", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-                    try (HttpClient client = HttpClient.newBuilder().connectTimeout(timeout).proxy(proxy).build()) {
-                        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-                        if (response.statusCode() / 100 != 2) {
-                            throw new IllegalStateException("Image edit HTTP status " + response.statusCode());
-                        }
-                        JsonArray data = JsonParser.parseString(response.body()).getAsJsonObject().getAsJsonArray("data");
-                        if (data == null || data.isEmpty()) {
-                            throw new IllegalStateException("Image edit returned no image");
-                        }
-                        JsonObject image = data.get(0).getAsJsonObject();
-                        PendingMessage message;
-                        if (image.has("b64_json") && !image.get("b64_json").isJsonNull()
-                                && !image.get("b64_json").getAsString().isBlank()) {
-                            message = PendingMessage.ofImageBase64(image.get("b64_json").getAsString());
-                        } else if (image.has("url") && !image.get("url").isJsonNull()
-                                && !image.get("url").getAsString().isBlank()) {
-                            message = PendingMessage.ofFileUrl(image.get("url").getAsString());
-                            message.setFileType(PendingMessage.FILE_TYPE_IMAGE);
-                        } else {
-                            throw new IllegalStateException("Image edit returned no image data or URL");
-                        }
-                        context.notice().accept(message);
-                        return GSON.toJsonTree(Map.of("sent", true));
-                    }
-                })
+                (args, context) -> ImageTool.execute(config, selection.get(), true, args, context))
         );
     }
 

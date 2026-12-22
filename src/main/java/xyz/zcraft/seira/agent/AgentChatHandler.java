@@ -52,7 +52,7 @@ public final class AgentChatHandler implements AutoCloseable {
 
             if (settings.enabled()) {
                 client = new ResponsesClient(settings);
-                JavaTools.register(tools, settings, skills, client::models);
+                JavaTools.register(tools, settings, skills, client::selection);
                 ServiceToolDefinitions.register(new ServiceTools(tools, ostella, asteroid, osuToken));
                 reloadResources();
                 engine = new AgentEngine(
@@ -161,7 +161,7 @@ public final class AgentChatHandler implements AutoCloseable {
             throw new IOException("Missing agent.models.chat in config.yml");
         }
         reloadResources();
-        client.reloadModels(next.models());
+        client.reloadModels(next);
     }
 
     private void reloadResources() throws IOException {

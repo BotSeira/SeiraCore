@@ -103,6 +103,9 @@ agent:
     image:
     edit:
     embedding:
+  modelRoutes:
+    image: "/v1/images/generations"
+    edit: "/v1/images/edits"
   promptFile: "agent-prompt.md"
   toolsFile: "agent-tools.yml"
   timeoutSeconds: 120

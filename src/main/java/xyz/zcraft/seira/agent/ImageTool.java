@@ -1,0 +1,135 @@
+package xyz.zcraft.seira.agent;
+
+import com.google.gson.*;
+import xyz.zcraft.seira.bot.data.msg.PendingMessage;
+import xyz.zcraft.seira.config.AgentConfig;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+final class ImageTool {
+    private static final Gson GSON = new Gson();
+    private static final Pattern MARKDOWN_IMAGE = Pattern.compile("!\\[[^\\]]*]\\(([^\\s)]+)\\)");
+
+    static JsonElement execute(AgentConfig config, ResponsesClient.ModelSelection selection, boolean edit,
+                               JsonObject args, ToolRegistry.ToolContext context) throws IOException, InterruptedException {
+        String model = edit ? selection.models().edit() : selection.models().image();
+        if (model == null || model.isBlank()) {
+            return GSON.toJsonTree(Map.of("error", edit ? "Image edit model is not configured" : "Image model is not configured"));
+        }
+        String route = edit ? selection.routes().edit() : selection.routes().image();
+        String prompt = args.get("prompt").getAsString();
+        if (prompt.isBlank()) throw new IllegalArgumentException("Prompt is required");
+        String image = edit ? args.get("image_url").getAsString() : null;
+        if (edit && !httpUrl(image)) throw new IllegalArgumentException("Image URL must use HTTP(S)");
+
+        String base = config.endpoint().replaceFirst("/+$", "");
+        if (base.endsWith("/v1") && route.startsWith("/v1/")) route = route.substring(3);
+        JsonObject body = requestBody(model, route, prompt, image);
+        Duration timeout = Duration.ofSeconds(config.timeoutSeconds());
+        HttpRequest request = HttpRequest.newBuilder(URI.create(base + route)).timeout(timeout)
+                .header("Authorization", "Bearer " + config.apiKey())
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
+        var builder = HttpClient.newBuilder().connectTimeout(timeout);
+        if (config.proxy() != null && config.proxy().enabled()) {
+            builder.proxy(ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port())));
+        }
+        try (var client = builder.build()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() / 100 != 2) {
+                throw new IOException("Image request " + route + " HTTP status " + response.statusCode());
+            }
+            context.notice().accept(parse(JsonParser.parseString(response.body()).getAsJsonObject()));
+            return GSON.toJsonTree(Map.of("sent", true));
+        }
+    }
+
+    static JsonObject requestBody(String model, String route, String prompt, String image) {
+        var body = new JsonObject();
+        body.addProperty("model", model);
+        if (route.endsWith("/responses")) {
+            var content = new JsonArray();
+            content.add(GSON.toJsonTree(Map.of("type", "input_text", "text", prompt)));
+            if (image != null) content.add(GSON.toJsonTree(Map.of("type", "input_image", "image_url", image)));
+            body.add("input", GSON.toJsonTree(List.of(Map.of("role", "user", "content", content))));
+            body.addProperty("stream", false);
+        } else {
+            body.addProperty("prompt", prompt);
+            body.addProperty("n", 1);
+            if (image != null) body.add("images", GSON.toJsonTree(List.of(Map.of("image_url", image))));
+        }
+        return body;
+    }
+
+    static PendingMessage parse(JsonObject response) throws IOException {
+        for (var entry : array(response, "data")) {
+            if (!entry.isJsonObject()) continue;
+            var image = entry.getAsJsonObject();
+            var message = imageMessage(string(image, "b64_json"), true);
+            if (message == null) message = imageMessage(string(image, "url"), false);
+            if (message != null) return message;
+        }
+        for (var entry : array(response, "output")) {
+            if (!entry.isJsonObject()) continue;
+            var item = entry.getAsJsonObject();
+            if ("image_generation_call".equals(string(item, "type"))) {
+                var message = imageMessage(string(item, "result"), true);
+                if (message != null) return message;
+            }
+            for (var value : array(item, "content")) {
+                if (!value.isJsonObject()) continue;
+                var part = value.getAsJsonObject();
+                var message = imageMessage(string(part, "image_url"), false);
+                if (message != null) return message;
+                String text = string(part, "text").strip();
+                var matcher = MARKDOWN_IMAGE.matcher(text);
+                message = imageMessage(matcher.find() ? matcher.group(1) : text, false);
+                if (message != null) return message;
+            }
+        }
+        throw new IOException("Image response contained no image data or URL");
+    }
+
+    private static String string(JsonObject object, String key) {
+        JsonElement value = object.get(key);
+        return value != null && value.isJsonPrimitive() ? value.getAsString() : "";
+    }
+
+    private static JsonArray array(JsonObject object, String key) {
+        JsonElement value = object.get(key);
+        return value != null && value.isJsonArray() ? value.getAsJsonArray() : new JsonArray();
+    }
+
+    private static boolean httpUrl(String value) {
+        try {
+            URI uri = URI.create(value);
+            return uri.getHost() != null && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()));
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
+    }
+
+    private static PendingMessage imageMessage(String value, boolean rawBase64) {
+        if (value.isBlank()) return null;
+        if (value.startsWith("data:image/")) {
+            int start = value.indexOf(";base64,");
+            if (start < 0 || start + 8 == value.length()) return null;
+            return PendingMessage.ofImageBase64(value.substring(start + 8));
+        }
+        if (rawBase64) return PendingMessage.ofImageBase64(value);
+        if (!httpUrl(value)) return null;
+        var message = PendingMessage.ofFileUrl(value);
+        message.setFileType(PendingMessage.FILE_TYPE_IMAGE);
+        return message;
+    }
+}
