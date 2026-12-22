@@ -15,6 +15,7 @@ import xyz.zcraft.seira.command.parse.TargetResolver;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
 import xyz.zcraft.seira.data.Notice;
 import xyz.zcraft.seira.data.UploadedImage;
+import xyz.zcraft.seira.data.UserStatRecord;
 import xyz.zcraft.seira.db.UserDataStore;
 import xyz.zcraft.seira.services.DailyLuck;
 import xyz.zcraft.seira.services.NoticeStore;
@@ -22,6 +23,8 @@ import xyz.zcraft.seira.util.dice.Dice;
 import xyz.zcraft.seira.util.dice.expr.DiceExpr;
 import xyz.zcraft.seira.util.dice.result.DiceResult;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
@@ -280,8 +283,13 @@ public final class GeneralCommandHandler {
 
         try (var _ = taskCoordinator.beginRequest(ctx, "User Info Short")) {
             long uid = OstellaApi.resolveUid(player);
-            var user = OstellaApi.getUserRaw(uid);
-            ctx.sendReply(replyFactory.userInfoShortMessage(ctx, user));
+            var userHistory = OstellaApi.getUserHistory(uid, 1);
+            var user = userHistory.user();
+            final int dateInt = UserStatRecord.getDateInt(LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(1));
+            var yesterday = userHistory.history().stream()
+                    .filter(u -> u.recordedAt() == dateInt)
+                    .findFirst().orElse(null);
+            ctx.sendReply(replyFactory.userInfoShortMessage(ctx, user, yesterday));
         }
     }
 

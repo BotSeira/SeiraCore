@@ -16,6 +16,7 @@ import xyz.zcraft.seira.command.InteractionHandler;
 import xyz.zcraft.seira.config.AppConfig;
 import xyz.zcraft.seira.config.BindingConfig;
 import xyz.zcraft.seira.data.UploadedImage;
+import xyz.zcraft.seira.data.UserStatRecord;
 import xyz.zcraft.seira.db.RankGuessRecordStore;
 import xyz.zcraft.seira.db.UserDataStore;
 import xyz.zcraft.seira.rankguess.data.*;
@@ -120,6 +121,40 @@ public final class ReplyFactory {
     private static boolean isCancelableReplayStatus(String status) {
         return "queued".equals(status) || "rendering".equals(status)
                 || "upload_queued".equals(status) || "uploading".equals(status);
+    }
+
+    public static String scaleNumber(long num, int decimalDigits) {
+        if (decimalDigits < 0) {
+            throw new IllegalArgumentException("decimalDigits must be >= 0");
+        }
+
+        final List<String> units = List.of("", "K", "M", "B", "T");
+        String sign = num < 0 ? "-" : "";
+        double value = num == Long.MIN_VALUE ? (double) Long.MAX_VALUE : Math.abs(num);
+
+        int i = 0;
+        while (i < units.size() - 1 && value >= 1000) {
+            value /= 1000;
+            i++;
+        }
+
+        if (decimalDigits == 0) {
+            long rounded = Math.round(value);
+            if (rounded >= 1000 && i < units.size() - 1) {
+                rounded = 1;
+                i++;
+            }
+            return sign + rounded + units.get(i);
+        }
+
+        final var format = ("%." + decimalDigits + "f");
+        String formatted = format.formatted(value);
+        double check = Double.parseDouble(formatted);
+        if (check >= 1000 && i < units.size() - 1) {
+            formatted = format.formatted(1.0);
+            i++;
+        }
+        return sign + formatted + units.get(i);
     }
 
     public PendingMessage friendStatusMessage(String selfOpenId, Long selfUid, String selfOsuAvatar, String selfUsername, String selfAvatar,
@@ -473,8 +508,8 @@ public final class ReplyFactory {
         return PendingMessage.ofMarkdownRaw(Contents.supContent(ctx, username, openId, isSupporter, hasSupported, supportLevel));
     }
 
-    public PendingMessage userInfoShortMessage(Context ctx, UserExtended user) {
-        return PendingMessage.ofMarkdownRaw(Contents.userInfoShortContent(ctx, user));
+    public PendingMessage userInfoShortMessage(Context ctx, UserExtended user, UserStatRecord yesterday) {
+        return PendingMessage.ofMarkdownRaw(Contents.userInfoShortContent(ctx, user, yesterday));
     }
 
     public static class ExternalUrls {
@@ -939,24 +974,29 @@ public final class ReplyFactory {
             return sb.toString().trim();
         }
 
-        public static String userInfoShortContent(Context ctx, UserExtended user) {
+        public static String userInfoShortContent(Context ctx, UserExtended user, UserStatRecord yesterday) {
             final Duration playTime = Duration.ofSeconds(user.getStatistics().getPlayTime());
             return """
                     %s `%s` 的用户信息
-                    > - PP: %.2f
-                    > - Rank: #%,d (%s #%,d)
-                    > - 准确率: %.2f%%
-                    > - 游玩次数: %,d
-                    > - 获得总分: %,d
-                    > - 游玩时间: %dd %dh %dm
+                    > - PP: %.2f %s
+                    > - Rank: #%,d %s
+                    > - %s #%,d
+                    > - 准确率: %.2f%% %s
+                    > - 游玩次数: %,d %s
+                    > - 计分总分: %s %s
+                    > - 击打次数: %s %s
+                    > - 游玩时间: %dd %dh %dm %s
                     """.formatted(
                     at(ctx), user.getUsername(),
-                    user.getStatistics().getPp(),
-                    user.getStatistics().getGlobalRank(), user.getCountry().getCode(), user.getStatistics().getRank().getCountry(),
-                    user.getStatistics().getAccuracy() * 100,
-                    user.getStatistics().getPlayCount(),
-                    user.getStatistics().getRankedScore(),
-                    playTime.toDaysPart(), playTime.toHoursPart(), playTime.toMinutesPart()
+                    user.getStatistics().getPp(), yesterday == null ? "" : "(%+.2f)".formatted(user.getStatistics().getPp() - yesterday.pp()),
+                    user.getStatistics().getGlobalRank(),
+                    yesterday == null ? "" : "(%+d)".formatted(yesterday.globalRank() - user.getStatistics().getGlobalRank()),
+                    user.getCountry().getCode(), user.getStatistics().getRank().getCountry(),
+                    user.getStatistics().getAccuracy() * 100, yesterday == null ? "" : "(%+.3f%%)".formatted((user.getStatistics().getAccuracy() - yesterday.accuracy()) * 100),
+                    user.getStatistics().getPlayCount(), yesterday == null ? "" : "(%+d)".formatted(user.getStatistics().getPlayCount() - yesterday.playCount()),
+                    scaleNumber(user.getStatistics().getRankedScore(), 2), yesterday == null ? "" : "(+%s)".formatted(scaleNumber(user.getStatistics().getRankedScore() - yesterday.rankedScore(), 2)),
+                    scaleNumber(user.getStatistics().getTotalHits(), 2), yesterday == null ? "" : "(+%s)".formatted(scaleNumber(user.getStatistics().getTotalHits() - yesterday.totalHits(), 2)),
+                    playTime.toDaysPart(), playTime.toHoursPart(), playTime.toMinutesPart(), yesterday == null ? "" : "(%+dh)".formatted(playTime.toHours() - Duration.ofSeconds(yesterday.playTime()).toHours())
             );
         }
     }

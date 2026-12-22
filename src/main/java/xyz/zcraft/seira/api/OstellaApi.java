@@ -13,6 +13,7 @@ import xyz.zcraft.seira.api.data.*;
 import xyz.zcraft.seira.bot.data.FileInfo;
 import xyz.zcraft.seira.command.ResolutionException;
 import xyz.zcraft.seira.command.parse.SnapshotSelection;
+import xyz.zcraft.seira.data.UserStatRecord;
 import xyz.zcraft.seira.util.TimeDurationParser;
 
 import java.io.IOException;
@@ -174,6 +175,30 @@ public class OstellaApi {
             final var data = r.getData().getAsJsonObject();
 
             return GSON.fromJson(data, UserExtended.class);
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
+    public static UserHistory getUserHistory(long uid, int days) {
+        try {
+            HttpRequest request = requestBuilder()
+                    .uri(URI.create(ENDPOINT + "/users/" + uid + "/history?days=" + days))
+                    .header("Accept", "application/json")
+                    .GET()
+                    .build();
+
+            final HttpResponse<String> send = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (send.statusCode() != 200) {
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取用户历史失败");
+            }
+
+            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
+            ApiUtil.ensureApiSuccess(r, "获取用户历史失败");
+            final var data = r.getData().getAsJsonObject();
+
+            return GSON.fromJson(data, UserHistory.class);
         } catch (IOException | InterruptedException e) {
             throw requestFailure(e);
         }
@@ -1236,6 +1261,9 @@ public class OstellaApi {
             Thread.currentThread().interrupt();
         }
         return new RuntimeException(exception);
+    }
+
+    public record UserHistory(UserExtended user, List<UserStatRecord> history) {
     }
 
     public record BatchSearchQuery(String title, String artist) {
