@@ -27,9 +27,9 @@ public record AgentConfig(
         private static String route(String path, String key, String fallback) {
             if (path == null || path.isBlank()) return fallback;
             path = path.strip().replaceFirst("/+$", "");
-            String suffix = path.startsWith("/v1/") ? path.substring(3) : path;
-            if (suffix.equals("/responses") || suffix.equals("/images/generations")
-                    || (key.equals("edit") && suffix.equals("/images/edits"))) return path;
+            if (path.startsWith("/v1/")) path = path.substring(3);
+            if (path.equals("/responses") || path.equals("/images/generations")
+                    || (key.equals("edit") && path.equals("/images/edits"))) return path;
             throw new IllegalArgumentException("Invalid agent.modelRoutes." + key);
         }
     }

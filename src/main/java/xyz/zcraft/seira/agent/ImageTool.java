@@ -33,7 +33,6 @@ final class ImageTool {
         if (edit && !httpUrl(image)) throw new IllegalArgumentException("Image URL must use HTTP(S)");
 
         String base = config.endpoint().replaceFirst("/+$", "");
-        if (base.endsWith("/v1") && route.startsWith("/v1/")) route = route.substring(3);
         JsonObject body = requestBody(model, route, prompt, image);
         Duration timeout = Duration.ofSeconds(config.timeoutSeconds());
         HttpRequest request = HttpRequest.newBuilder(URI.create(base + route)).timeout(timeout)
@@ -57,7 +56,7 @@ final class ImageTool {
     static JsonObject requestBody(String model, String route, String prompt, String image) {
         var body = new JsonObject();
         body.addProperty("model", model);
-        if (route.endsWith("/responses")) {
+        if (route.equals("/responses")) {
             var content = new JsonArray();
             content.add(GSON.toJsonTree(Map.of("type", "input_text", "text", prompt)));
             if (image != null) content.add(GSON.toJsonTree(Map.of("type", "input_image", "image_url", image)));
