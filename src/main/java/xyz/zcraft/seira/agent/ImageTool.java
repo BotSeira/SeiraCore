@@ -19,6 +19,8 @@ import java.util.regex.Pattern;
 final class ImageTool {
     private static final Gson GSON = new Gson();
     private static final Pattern MARKDOWN_IMAGE = Pattern.compile("!\\[[^\\]]*]\\(([^\\s)]+)\\)");
+    private static final Pattern DATA_IMAGE_BASE64 = Pattern.compile("data:image/[^;\\s)\"']+;base64,[A-Za-z0-9+/=_-]+");
+    private static final String OMITTED_BASE64 = "[base64 image omitted]";
 
     static JsonElement execute(AgentConfig config, ResponsesClient.ModelSelection selection, boolean edit,
                                JsonObject args, ToolRegistry.ToolContext context) throws IOException, InterruptedException {
@@ -55,9 +57,64 @@ final class ImageTool {
             if (response.statusCode() / 100 != 2) {
                 throw new IOException("Image request " + route + " HTTP status " + response.statusCode());
             }
-            context.notice().accept(parse(JsonParser.parseString(response.body()).getAsJsonObject()));
-            return GSON.toJsonTree(Map.of("sent", true));
+            var responseJson = JsonParser.parseString(response.body()).getAsJsonObject();
+            var message = parse(responseJson);
+            context.notice().accept(message);
+            return result(responseJson, message);
         }
+    }
+
+    static JsonObject result(JsonObject response, PendingMessage message) {
+        var result = new JsonObject();
+        result.addProperty("sent", true);
+        String url = message.getFileUrl();
+        if (url == null) url = firstImageUrl(response);
+        if (url != null) result.addProperty("image_url", url);
+        result.add("response", sanitize(response));
+        return result;
+    }
+
+    private static String firstImageUrl(JsonObject response) {
+        for (var entry : array(response, "data")) {
+            if (!entry.isJsonObject()) continue;
+            String url = string(entry.getAsJsonObject(), "url");
+            if (httpUrl(url)) return url;
+        }
+        return null;
+    }
+
+    static JsonElement sanitize(JsonElement element) {
+        if (element == null || element.isJsonNull()) return JsonNull.INSTANCE;
+        if (element.isJsonPrimitive()) {
+            var primitive = element.getAsJsonPrimitive();
+            if (!primitive.isString()) return primitive.deepCopy();
+            return new JsonPrimitive(DATA_IMAGE_BASE64.matcher(primitive.getAsString()).replaceAll(OMITTED_BASE64));
+        }
+        if (element.isJsonArray()) {
+            var copy = new JsonArray();
+            for (var item : element.getAsJsonArray()) copy.add(sanitize(item));
+            return copy;
+        }
+        var object = element.getAsJsonObject();
+        boolean imageCall = "image_generation_call".equals(string(object, "type"));
+        var copy = new JsonObject();
+        for (var entry : object.entrySet()) {
+            String key = entry.getKey();
+            JsonElement value = entry.getValue();
+            if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+                String text = value.getAsString();
+                if ("b64_json".equals(key) && !text.isBlank()) {
+                    copy.addProperty(key, OMITTED_BASE64);
+                    continue;
+                }
+                if (imageCall && "result".equals(key) && !text.isBlank() && !httpUrl(text)) {
+                    copy.addProperty(key, OMITTED_BASE64);
+                    continue;
+                }
+            }
+            copy.add(key, sanitize(value));
+        }
+        return copy;
     }
 
     static JsonObject requestBody(String model, String route, String prompt, List<String> images) {
