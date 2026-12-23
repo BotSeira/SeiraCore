@@ -29,11 +29,18 @@ final class ImageTool {
         String route = edit ? selection.routes().edit() : selection.routes().image();
         String prompt = args.get("prompt").getAsString();
         if (prompt.isBlank()) throw new IllegalArgumentException("Prompt is required");
-        String image = edit ? args.get("image_url").getAsString() : null;
-        if (edit && !httpUrl(image)) throw new IllegalArgumentException("Image URL must use HTTP(S)");
+        if (args.has("image_url") && args.has("image_urls")) {
+            throw new IllegalArgumentException("Use either image_url or image_urls");
+        }
+        List<String> images = args.has("image_url") ? List.of(args.get("image_url").getAsString())
+                : array(args, "image_urls").asList().stream().map(JsonElement::getAsString).toList();
+        if (edit && images.isEmpty()) throw new IllegalArgumentException("Image editing requires at least one image");
+        for (String image : images) {
+            if (!httpUrl(image)) throw new IllegalArgumentException("Image URL must use HTTP(S)");
+        }
 
         String base = config.endpoint().replaceFirst("/+$", "");
-        JsonObject body = requestBody(model, route, prompt, image);
+        JsonObject body = requestBody(model, route, prompt, images);
         Duration timeout = Duration.ofSeconds(config.timeoutSeconds());
         HttpRequest request = HttpRequest.newBuilder(URI.create(base + route)).timeout(timeout)
                 .header("Authorization", "Bearer " + config.apiKey())
@@ -53,19 +60,23 @@ final class ImageTool {
         }
     }
 
-    static JsonObject requestBody(String model, String route, String prompt, String image) {
+    static JsonObject requestBody(String model, String route, String prompt, List<String> images) {
         var body = new JsonObject();
         body.addProperty("model", model);
         if (route.equals("/responses")) {
             var content = new JsonArray();
             content.add(GSON.toJsonTree(Map.of("type", "input_text", "text", prompt)));
-            if (image != null) content.add(GSON.toJsonTree(Map.of("type", "input_image", "image_url", image)));
+            for (String image : images) {
+                content.add(GSON.toJsonTree(Map.of("type", "input_image", "image_url", image)));
+            }
             body.add("input", GSON.toJsonTree(List.of(Map.of("role", "user", "content", content))));
             body.addProperty("stream", false);
         } else {
             body.addProperty("prompt", prompt);
             body.addProperty("n", 1);
-            if (image != null) body.add("images", GSON.toJsonTree(List.of(Map.of("image_url", image))));
+            if (!images.isEmpty()) {
+                body.add("images", GSON.toJsonTree(images.stream().map(url -> Map.of("image_url", url)).toList()));
+            }
         }
         return body;
     }

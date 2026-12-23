@@ -448,11 +448,16 @@ class JavaTools {
 
     private static void registerImageTools(ToolRegistry registry, AgentConfig config,
                                            Supplier<ResponsesClient.ModelSelection> selection) {
+        var imageUrls = ToolSchema.array(ToolSchema.string()).minItems(1)
+                .description("按提示词顺序传入一张或多张图片的 HTTP(S) URL，可直接使用消息中 attachments 的 url。");
+        var imageUrl = ToolSchema.string().description("单张图片的 HTTP(S) URL，与 image_urls 二选一。");
         registry.register(new ToolRegistry.Tool(
                 "generate_image",
-                "根据提示词生成一张图片并发送到当前会话。",
+                "根据提示词（和参考图）生成一张图片并发送到当前会话。",
                 ToolSchema.object()
                         .property("prompt", ToolSchema.string().description("要生成的图片的详细描述"))
+                        .property("image_urls", imageUrls)
+                        .property("image_url", imageUrl)
                         .required("prompt")
                         .additionalProperties(false)
                         .toJson(),
@@ -463,11 +468,12 @@ class JavaTools {
 
         registry.register(new ToolRegistry.Tool(
                 "edit_image",
-                "根据提示词修改指定 URL 的图片并发送到当前会话。",
+                "根据提示词编辑图片并发送到当前会话。必须用 image_urls 或 image_url 提供至少一张图片，第一张为待编辑图片，其余为参考图。",
                 ToolSchema.object()
                         .property("prompt", ToolSchema.string().description("图片修改要求"))
-                        .property("image_url", ToolSchema.string().description("待修改图片的 HTTP(S) URL"))
-                        .required("prompt", "image_url")
+                        .property("image_urls", imageUrls)
+                        .property("image_url", imageUrl)
+                        .required("prompt")
                         .additionalProperties(false)
                         .toJson(),
                 Set.of(),
