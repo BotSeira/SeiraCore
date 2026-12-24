@@ -225,6 +225,7 @@ public class Router {
                 .register(socialCommands::handleFclear, "fclear")
                 .register(beatmapCommands::handleDownloadSet, "dl")
                 .register(scoreCommands::handleSingleScore, "s")
+                .register(scoreCommands::handleSingleReworkedScore, "res")
                 .register(scoreCommands::handleRemoveScore, "del")
                 .register(scoreCommands::handleBeatmapScores, "ss")
                 .register(scoreCommands::handleBeatmapScore, "sm")

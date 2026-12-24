@@ -132,6 +132,14 @@ public class OstellaApi {
         );
     }
 
+    public static Response<Base64Bytes> getReworkedScoreResponse(String scoreId, String version) {
+        return getBase64BytesResponse(
+                "/scores/" + scoreId + "/recalculate?version=" + version,
+                "获取Rework成绩失败",
+                null
+        );
+    }
+
     public static Response<Base64Bytes> getUserInfoResponse(long uid) {
         return getBase64BytesResponse(
                 "/users/" + uid,

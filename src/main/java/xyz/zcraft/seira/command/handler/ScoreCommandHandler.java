@@ -382,6 +382,58 @@ public final class ScoreCommandHandler {
         }
     }
 
+    public void handleSingleReworkedScore(Context ctx) {
+        String usage = CommandUsage.RES;
+        TargetInput target;
+        String userOverride = null;
+        int optionIndex;
+        boolean playerOnly = ctx.argumentCount() > 0 && resolver.looksLikeMention(ctx.argument(0))
+                && (ctx.argumentCount() == 1 || ctx.argument(1).startsWith("+"));
+        if (playerOnly || ctx.argumentCount() == 0 || ctx.argument(0).startsWith("+")) {
+            target = TargetInput.memory();
+        } else {
+            target = TargetInput.readScoreTarget(ctx.args());
+        }
+        optionIndex = target.consumedArgs();
+        if (optionIndex < ctx.argumentCount() && !ctx.argument(optionIndex).startsWith("+")) {
+            userOverride = resolver.player(ctx.argument(optionIndex), ctx.senderUserId());
+            optionIndex++;
+        }
+        var remembered = history.get(ctx);
+        if ((target.kind() == TargetInput.Kind.MEMORY && remembered == null)
+                || ctx.argumentCount() - optionIndex > 1
+                || (optionIndex < ctx.argumentCount() && !ctx.argument(optionIndex).startsWith("+"))) {
+            ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + usage));
+            return;
+        }
+        String option = optionIndex < ctx.argumentCount() ? ctx.argument(optionIndex) : null;
+        String mod = option == null ? null : option.substring(1);
+        List<String> filters = List.of();
+        if (mod != null) {
+            var parsed = ScoreFilterArguments.parse(new String[]{"mod~" + mod}, 0);
+            if (parsed.isError()) {
+                ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + parsed.errorMessage()));
+                return;
+            }
+            filters = parsed.filters();
+        }
+
+        final String ver = "pp-dev";
+
+        try (var _ = taskCoordinator.beginRequest(ctx, "Score")) {
+            var ids = targets.score(ctx, target, remembered, userOverride, filters, mod);
+            var response = OstellaApi.getReworkedScoreResponse(ids.scoreId(), ver);
+            history.remember(ctx, ids);
+            ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
+        } catch (ApiRequestException ex) {
+            if (target.kind() == TargetInput.Kind.ID && target.id().length() < 10) {
+                ctx.sendReply(at(ctx) + "成绩查询失败，请稍后重试喵。\n> Tip: 若要查找指定谱面上的成绩，请使用 /sm");
+            } else {
+                throw ex;
+            }
+        }
+    }
+
     public void handleBeatmapScore(Context ctx) {
         String usage = CommandUsage.SM;
         TargetInput target;
