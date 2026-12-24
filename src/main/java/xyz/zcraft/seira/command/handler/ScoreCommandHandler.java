@@ -209,12 +209,14 @@ public final class ScoreCommandHandler {
             ctx.sendReply("当前没有可用的 PP 计算器喵");
             return;
         }
-        var table = new StringBuilder("ID | 名称 | 描述 | 日期 | 提交");
+        var table = new StringBuilder(at(ctx) + "当前可用的计算器版本：\n");
+        table.append("| ID | 名称 | 描述 | 日期 | 提交 |\n");
+        table.append("|----|----|----|----|----|\n");
         for (var p : calculators) {
-            table.append("\n#%d | %s | %s | %s | %s".formatted(
+            table.append("| #%d | %s | %s | %s | %s |\n".formatted(
                     p.id(), p.name(), p.description(), p.date(), p.commit()));
         }
-        ctx.sendReply(table.toString());
+        ctx.sendReply(table.toString().trim());
     }
 
     public void handleReworkedBests(Context ctx) {
