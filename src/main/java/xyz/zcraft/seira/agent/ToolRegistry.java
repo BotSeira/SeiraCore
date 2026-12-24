@@ -7,6 +7,7 @@ import org.apache.logging.log4j.Logger;
 import xyz.zcraft.seira.bot.data.FileUploader;
 import xyz.zcraft.seira.bot.data.msg.Button;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
+import xyz.zcraft.seira.services.CosService;
 import xyz.zcraft.seira.util.TokenManager;
 
 import java.time.Duration;
@@ -32,15 +33,18 @@ public final class ToolRegistry implements AutoCloseable {
     private Set<String> configuredNames = Set.of();
     @Getter
     private final Function<String, String> avatarProvider;
-
+    @Getter
+    private final CosService cosService;
 
     public ToolRegistry(Predicate<String> administrator, Predicate<String> conversationAllowed,
-                        TokenManager tokenManager, FileUploader fileUploader, Function<String, String> avatarProvider) {
+                        TokenManager tokenManager, FileUploader fileUploader, Function<String, String> avatarProvider,
+                        CosService cosService) {
         this.administrator = administrator;
         this.conversationAllowed = conversationAllowed;
         this.tokenManager = tokenManager;
         this.fileUploader = fileUploader;
         this.avatarProvider = avatarProvider;
+        this.cosService = cosService;
     }
 
     public static JsonArray definitions(Map<String, Tool> snapshot) {

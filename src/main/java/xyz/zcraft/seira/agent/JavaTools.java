@@ -11,6 +11,10 @@ import xyz.zcraft.seira.db.McRconStore;
 import xyz.zcraft.seira.db.UserDataStore;
 import xyz.zcraft.seira.util.RconClient;
 
+import javax.imageio.ImageIO;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.URI;
@@ -19,6 +23,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.*;
+import java.util.List;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -479,6 +484,52 @@ class JavaTools {
                 Set.of(),
                 Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
                 (args, context) -> ImageTool.execute(config, selection.get(), true, args, context))
+        );
+
+        registry.register(new ToolRegistry.Tool(
+                "image_convert",
+                "将指定URL的图片转换为特定格式。",
+                ToolSchema.object()
+                        .property("format_name", ToolSchema.string().description("目标格式，png/jpeg/webp"))
+                        .property("image_url", ToolSchema.string().description("要修改的图片的URL"))
+                        .required("format_name", "image_url")
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
+                (args, context) -> {
+                    var url = args.get("image_url").getAsString();
+                    var formatName = args.get("format_name").getAsString().toLowerCase(Locale.ROOT);
+                    if ("jpg".equals(formatName)) {
+                        formatName = "jpeg";
+                    }
+
+                    BufferedImage src;
+                    try (var in = (URI.create(url).toURL().openStream())) {
+                        src = ImageIO.read(in);
+                    }
+                    if (src == null) {
+                        return GSON.toJsonTree(Map.of("success", false, "error", "无法解码源图片"));
+                    }
+
+                    BufferedImage target = src;
+                    if ("jpeg".equals(formatName) && src.getColorModel().hasAlpha()) {
+                        target = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
+                        var g = target.createGraphics();
+                        g.setColor(Color.WHITE);
+                        g.fillRect(0, 0, src.getWidth(), src.getHeight());
+                        g.drawImage(src, 0, 0, null);
+                        g.dispose();
+                    }
+
+                    var out = new ByteArrayOutputStream();
+                    if (!ImageIO.write(target, formatName, out)) {
+                        return GSON.toJsonTree(Map.of("success", false, "error", "不支持的目标格式: " + formatName));
+                    }
+
+                    var uploadedImage = registry.getCosService().uploadImage(out.toByteArray());
+                    return GSON.toJsonTree(Map.of("success", true, "result", uploadedImage));
+                })
         );
     }
 

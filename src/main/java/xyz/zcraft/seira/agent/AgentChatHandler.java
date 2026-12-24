@@ -11,6 +11,7 @@ import xyz.zcraft.seira.config.AsteroidConfig;
 import xyz.zcraft.seira.config.ConfigLoader;
 import xyz.zcraft.seira.config.OstellaConfig;
 import xyz.zcraft.seira.services.AiPermission;
+import xyz.zcraft.seira.services.CosService;
 import xyz.zcraft.seira.util.ResourceUtil;
 import xyz.zcraft.seira.util.TokenManager;
 
@@ -36,16 +37,18 @@ public final class AgentChatHandler implements AutoCloseable {
     private final AgentEngine engine;
     private final Function<String, GroupBotState> botStateGetter;
     private final Set<String> consented = new HashSet<>();
+    private final CosService cosService;
     private volatile String prompt;
 
     public AgentChatHandler(
             Predicate<String> administrator, AgentConfig conf, Function<String, String> osuToken,
             OstellaConfig ostella, AsteroidConfig asteroid, Function<String, GroupBotState> botStateGetter,
             FileUploader groupFileUploader,
-            TokenManager tokenManager, Function<String, String> avatarProvider) {
+            TokenManager tokenManager, Function<String, String> avatarProvider, CosService cosService) {
         this.administrator = administrator;
-        tools = new ToolRegistry(administrator, this::enabled, tokenManager, groupFileUploader, avatarProvider);
+        tools = new ToolRegistry(administrator, this::enabled, tokenManager, groupFileUploader, avatarProvider, cosService);
         this.botStateGetter = botStateGetter;
+        this.cosService = cosService;
 
         try {
             settings = conf;

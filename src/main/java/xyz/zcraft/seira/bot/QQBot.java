@@ -138,7 +138,8 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
                 group -> QQApi.getGroupBotState(tokenManager.getToken(), group),
                 (groupId, url, fileName) -> QQApi.uploadGroupFileByParts(tokenManager.getToken(), groupId, url, fileName),
                 tokenManager,
-                this::getAvatar
+                this::getAvatar,
+                this.cos
         );
 
         this.attachmentHandler = new AttachmentHandler(executors.attachmentDownloads());

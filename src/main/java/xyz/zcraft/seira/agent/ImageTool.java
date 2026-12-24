@@ -55,7 +55,7 @@ final class ImageTool {
         try (var client = builder.build()) {
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() / 100 != 2) {
-                throw new IOException("Image request " + route + " HTTP status " + response.statusCode());
+                throw new IOException("Image request " + route + " HTTP status " + response.statusCode() + " with body " + response.body());
             }
             var responseJson = JsonParser.parseString(response.body()).getAsJsonObject();
             var message = parse(responseJson);
