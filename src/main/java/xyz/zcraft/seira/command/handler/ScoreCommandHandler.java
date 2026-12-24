@@ -16,6 +16,7 @@ import xyz.zcraft.seira.command.parse.*;
 import xyz.zcraft.seira.command.reply.CommandUsage;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -202,16 +203,36 @@ public final class ScoreCommandHandler {
         }
     }
 
+    public void handlePpCalculators(Context ctx) {
+        var calculators = OstellaApi.getPpCalculators();
+        if (calculators.isEmpty()) {
+            ctx.sendReply("当前没有可用的 PP 计算器喵");
+            return;
+        }
+        var table = new StringBuilder("ID | 名称 | 描述 | 日期 | 提交");
+        for (var p : calculators) {
+            table.append("\n#%d | %s | %s | %s | %s".formatted(
+                    p.id(), p.name(), p.description(), p.date(), p.commit()));
+        }
+        ctx.sendReply(table.toString());
+    }
+
     public void handleReworkedBests(Context ctx) {
-        final String ver = "pp-dev";
-        String player = resolver.player(ctx.argumentCount() == 0 ? null : ctx.argument(0), ctx.senderUserId());
+        String selector = PpVersion.trailingSelector(ctx.args());
+        int count = ctx.argumentCount() - (selector == null ? 0 : 1);
+        if (count > 1) {
+            ctx.sendReply(at(ctx) + "用法：/rework [目标] [版本] \n> 可用 /ppcalc 查询版本喵。");
+            return;
+        }
+        String player = resolver.player(count == 0 ? null : ctx.argument(0), ctx.senderUserId());
+        var version = PpVersion.resolve(selector, OstellaApi.getPpCalculators());
         try (var _ = taskCoordinator.beginRequest(ctx, "Deranked Best")) {
             final int i = reworkBestWaiting.incrementAndGet();
             long uid = OstellaApi.resolveUid(player);
             final UserExtended userRaw = OstellaApi.getUserRaw(uid);
             ctx.sendReply(at(ctx) + "正在计算玩家 `%s` 在 `%s` 下的 BP，请稍作等待喵。\n> 目前你在计算队列的第 `%d` 位~"
-                    .formatted(userRaw.getUsername(), ver, i));
-            var response = OstellaApi.getReworkedBestResponse(uid, ver);
+                    .formatted(userRaw.getUsername(), version.label(), i));
+            var response = OstellaApi.getReworkedBestResponse(uid, version.target(), version.base());
 
             ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
         } finally {
@@ -384,29 +405,32 @@ public final class ScoreCommandHandler {
 
     public void handleSingleReworkedScore(Context ctx) {
         String usage = CommandUsage.RES;
+        String[] args = ctx.args();
+        String selector = PpVersion.trailingSelector(args);
+        if (selector != null) args = Arrays.copyOf(args, args.length - 1);
         TargetInput target;
         String userOverride = null;
         int optionIndex;
-        boolean playerOnly = ctx.argumentCount() > 0 && resolver.looksLikeMention(ctx.argument(0))
-                && (ctx.argumentCount() == 1 || ctx.argument(1).startsWith("+"));
-        if (playerOnly || ctx.argumentCount() == 0 || ctx.argument(0).startsWith("+")) {
+        boolean playerOnly = args.length > 0 && resolver.looksLikeMention(args[0])
+                && (args.length == 1 || args[1].startsWith("+"));
+        if (playerOnly || args.length == 0 || args[0].startsWith("+")) {
             target = TargetInput.memory();
         } else {
-            target = TargetInput.readScoreTarget(ctx.args());
+            target = TargetInput.readScoreTarget(args);
         }
         optionIndex = target.consumedArgs();
-        if (optionIndex < ctx.argumentCount() && !ctx.argument(optionIndex).startsWith("+")) {
-            userOverride = resolver.player(ctx.argument(optionIndex), ctx.senderUserId());
+        if (optionIndex < args.length && !args[optionIndex].startsWith("+")) {
+            userOverride = resolver.player(args[optionIndex], ctx.senderUserId());
             optionIndex++;
         }
         var remembered = history.get(ctx);
         if ((target.kind() == TargetInput.Kind.MEMORY && remembered == null)
-                || ctx.argumentCount() - optionIndex > 1
-                || (optionIndex < ctx.argumentCount() && !ctx.argument(optionIndex).startsWith("+"))) {
+                || args.length - optionIndex > 1
+                || (optionIndex < args.length && !args[optionIndex].startsWith("+"))) {
             ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + usage));
             return;
         }
-        String option = optionIndex < ctx.argumentCount() ? ctx.argument(optionIndex) : null;
+        String option = optionIndex < args.length ? args[optionIndex] : null;
         String mod = option == null ? null : option.substring(1);
         List<String> filters = List.of();
         if (mod != null) {
@@ -418,11 +442,11 @@ public final class ScoreCommandHandler {
             filters = parsed.filters();
         }
 
-        final String ver = "pp-dev";
+        var version = PpVersion.resolve(selector, OstellaApi.getPpCalculators());
 
         try (var _ = taskCoordinator.beginRequest(ctx, "Score")) {
             var ids = targets.score(ctx, target, remembered, userOverride, filters, mod);
-            var response = OstellaApi.getReworkedScoreResponse(ids.scoreId(), ver);
+            var response = OstellaApi.getReworkedScoreResponse(ids.scoreId(), version.target(), version.base());
             history.remember(ctx, ids);
             ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
         } catch (ApiRequestException ex) {

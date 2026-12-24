@@ -30,7 +30,7 @@ public final class CommandUsage {
     public static final String RCANCEL = "用法：/rcancel <渲染任务ID>";
     public static final String SUP = "用法：/sup [@用户]";
     public static final String SS = "用法：/ss [谱面ID 或 快捷查询] [用户]";
-    public static final String RES = "用法：/res [成绩ID、[@用户] m谱面ID 或 快捷查询] [用户] [+Mod]";
+    public static final String RES = "用法：/res [成绩ID、[@用户] m谱面ID 或 快捷查询] [用户] [+Mod] [版本]";
 
     private CommandUsage() {
     }

@@ -215,6 +215,23 @@ final class ServiceToolDefinitions {
                         .additionalProperties(false),
                 new String[]{"scoreId"}, new String[]{}, false, false, false);
 
+        service.declare("ostella", "/pp/calculators", "ostella_get_pp_calculators",
+                "列出可用 PP 计算器，ID 最大的是最新版本。", "GET",
+                ToolSchema.object().additionalProperties(false),
+                new String[]{}, new String[]{}, false, false, false);
+
+        service.declare("ostella", "/scores/{scoreId}/recalculate",
+                "ostella_get_scores_by_scoreId_recalculate",
+                "按照最新实验性PP算法重算单个成绩\n对比当前版本和指定计算器的星数、PP 及各项难度和表现属性。", "GET",
+                ToolSchema.object()
+                        .property("scoreId", ToolSchema.string()
+                                .description("成绩 ID；可使用在线成绩数字 ID 或 oStella 本地成绩引用"))
+                        .property("version", ToolSchema.string().minLength(1)
+                                .description("使用 ostella_get_pp_calculators 返回的 name，默认选 ID 最大的版本。"))
+                        .required("scoreId", "version")
+                        .additionalProperties(false),
+                new String[]{"scoreId"}, new String[]{"version"}, false, false, false);
+
         service.declare("ostella", "/scores/{scoreId}/analysis",
                 "ostella_get_scores_by_scoreId_analysis",
                 "获取成绩分析\n获得对应成绩的详细分析数据，包括成绩本身、谱面难度解析、击打时间和位置统计、不稳定率、PP曲线等。", "GET",
@@ -307,6 +324,28 @@ final class ServiceToolDefinitions {
                         .additionalProperties(false),
                 new String[]{"userId"}, new String[]{}, false, false, false);
 
+        service.declare("ostella", "/users/{userId}/history",
+                "ostella_get_users_by_userId_history",
+                "查询玩家历史统计\n返回 oStella 已记录的 PP、全球排名、准确率、游玩次数、时长、分数和击打数等历史数据，部分日期可能没有记录。", "GET",
+                ToolSchema.object()
+                        .property("userId", ToolSchema.integer()
+                                .description("osu! 用户 ID"))
+                        .property("days", ToolSchema.integer().minimum(0)
+                                .description("按北京时间从今天向前回溯的天数，包含起止日期。默认 1，传 0 仅查询今天。"))
+                        .required("userId")
+                        .additionalProperties(false),
+                new String[]{"userId"}, new String[]{"days"}, false, false, false);
+
+        service.declare("ostella", "/users/{userId}/etx",
+                "ostella_get_users_by_userId_etx",
+                "查询玩家的 Elitebotix（ETX）对战评级\n返回综合评级和 NM、HD、HR、DT、FM 分项评级，以及临时评级、过期状态和更新时间。无评级时可能只返回玩家资料。", "GET",
+                ToolSchema.object()
+                        .property("userId", ToolSchema.integer()
+                                .description("osu! 用户 ID"))
+                        .required("userId")
+                        .additionalProperties(false),
+                new String[]{"userId"}, new String[]{}, false, false, false);
+
         service.declare("ostella", "/users/{userId}/rank",
                 "ostella_get_users_by_userId_rank",
                 "获取玩家排名摘要\n获取玩家全球排名和国家/地区排名。", "GET",
@@ -332,6 +371,18 @@ final class ServiceToolDefinitions {
                         .required("userId", "n")
                         .additionalProperties(false),
                 new String[]{"userId"}, new String[]{"n", "start", "filters"}, "compact");
+
+        service.declareOstellaWithVerbosity("/users/{userId}/scores/bestof/recalculate",
+                "ostella_get_users_by_userId_scores_bestof_recalculate",
+                "按照最新实验性PP算法重算玩家最佳成绩（BP）\n对比玩家当前总 PP 和指定计算器重算后的总 PP，返回按重算 PP 排序的最佳成绩列表和各项 PP 构成。",
+                ToolSchema.object()
+                        .property("userId", ToolSchema.integer()
+                                .description("osu! 用户 ID"))
+                        .property("version", ToolSchema.string().minLength(1)
+                                .description("使用 ostella_get_pp_calculators 返回的 name，默认选 ID 最大的版本。"))
+                        .required("userId", "version")
+                        .additionalProperties(false),
+                new String[]{"userId"}, new String[]{"version"}, "compact");
 
         service.declareOstellaWithVerbosity("/users/{userId}/scores/deranked-best",
                 "ostella_get_users_by_userId_scores_deranked_best",
@@ -616,6 +667,5 @@ final class ServiceToolDefinitions {
                         .required("q")
                         .additionalProperties(false),
                 new String[]{}, new String[]{"q"}, false, false, false);
-
     }
 }

@@ -204,6 +204,7 @@ public class Router {
                 .register(scoreCommands::handleRandomBest, "rbp")
                 .register(scoreCommands::handleBests, "bp", "bs")
                 .register(scoreCommands::handleDerankedBests, "bd", "debp")
+                .register(scoreCommands::handlePpCalculators, "ppcalc")
                 .register(scoreCommands::handleReworkedBests, "rework")
                 .register(beatmapCommands::handleDaily, "daily")
                 .register(socialCommands::handleMultiplayer, "mp")

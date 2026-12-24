@@ -124,20 +124,45 @@ public class OstellaApi {
         );
     }
 
-    public static Response<Base64Bytes> getReworkedBestResponse(long uid, String version) {
+    public static List<PpCalculator> getPpCalculators() {
+        String error = "获取 PP 计算器列表失败";
+        try {
+            var request = requestBuilder().uri(URI.create(ENDPOINT + "/pp/calculators")).GET().build();
+            var response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), error);
+            }
+            var raw = GSON.fromJson(response.body(), RawResponse.class);
+            ApiUtil.ensureApiSuccess(raw, error);
+            var data = ApiUtil.requireResultArray(raw, error);
+            return List.of(GSON.fromJson(data, PpCalculator[].class));
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
+    private static String calculatorQuery(String version, String baseVersion) {
+        return "?version=" + URLEncoder.encode(version, StandardCharsets.UTF_8)
+                + (baseVersion == null ? "" : "&baseVersion=" + URLEncoder.encode(baseVersion, StandardCharsets.UTF_8));
+    }
+
+    public static Response<Base64Bytes> getReworkedBestResponse(long uid, String version, String baseVersion) {
         return getBase64BytesResponse(
-                "/users/" + uid + "/scores/bestof/recalculate?version=" + version,
+                "/users/" + uid + "/scores/bestof/recalculate" + calculatorQuery(version, baseVersion),
                 "获取Rework最好成绩失败",
                 null
         );
     }
 
-    public static Response<Base64Bytes> getReworkedScoreResponse(String scoreId, String version) {
+    public static Response<Base64Bytes> getReworkedScoreResponse(String scoreId, String version, String baseVersion) {
         return getBase64BytesResponse(
-                "/scores/" + scoreId + "/recalculate?version=" + version,
+                "/scores/" + scoreId + "/recalculate" + calculatorQuery(version, baseVersion),
                 "获取Rework成绩失败",
                 null
         );
+    }
+
+    public record PpCalculator(int id, String name, String description, String date, String commit) {
     }
 
     public static Response<Base64Bytes> getUserInfoResponse(long uid) {
