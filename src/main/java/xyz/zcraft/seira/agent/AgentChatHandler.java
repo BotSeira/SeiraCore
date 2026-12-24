@@ -38,7 +38,6 @@ public final class AgentChatHandler implements AutoCloseable {
     private final AgentEngine engine;
     private final Function<String, GroupBotState> botStateGetter;
     private final Set<String> consented = new HashSet<>();
-    private final CosService cosService;
     private volatile String prompt;
 
     public AgentChatHandler(
@@ -49,7 +48,6 @@ public final class AgentChatHandler implements AutoCloseable {
         this.administrator = administrator;
         tools = new ToolRegistry(administrator, this::enabled, tokenManager, groupFileUploader, avatarProvider, cosService);
         this.botStateGetter = botStateGetter;
-        this.cosService = cosService;
 
         try {
             settings = conf;

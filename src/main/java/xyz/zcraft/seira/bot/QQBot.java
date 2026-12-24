@@ -63,8 +63,8 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
     private final AtomicReference<WSClient> activeClient = new AtomicReference<>();
     private final ShutdownRequest shutdownRequest = new ShutdownRequest(this::prepareStop, this::stop, Duration.ofSeconds(10));
     private final InteractionHandler interactionHandler;
-    private volatile Thread runnerThread;
     private final RuntimeConfig runtimeConfig;
+    private volatile Thread runnerThread;
 
     public QQBot(
             RuntimeConfig runtimeConfig,

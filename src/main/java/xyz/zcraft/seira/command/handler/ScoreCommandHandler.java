@@ -83,6 +83,20 @@ public final class ScoreCommandHandler {
         }
     }
 
+    public static long parseScoreId(String id) {
+        if (id.startsWith("loc")) {
+            id = "-" + id.substring(3);
+        }
+        return Long.parseLong(id);
+    }
+
+    public static String formatScoreId(long id) {
+        if (id == Long.MIN_VALUE || id == 0) {
+            throw new IllegalArgumentException("Invalid score ID: " + id);
+        }
+        return id < 0 ? "loc" + -id : String.valueOf(id);
+    }
+
     @Deprecated
     void collectChallengeScores(Context ctx, Response<?> response) {
         if (!ctx.inGroup()) return;
@@ -592,20 +606,6 @@ public final class ScoreCommandHandler {
             history.remember(ctx, ids);
             ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.beatmapMessage(ctx, response)));
         }
-    }
-
-    public static long parseScoreId(String id) {
-        if (id.startsWith("loc")) {
-            id = "-" + id.substring(3);
-        }
-        return Long.parseLong(id);
-    }
-
-    public static String formatScoreId(long id) {
-        if (id == Long.MIN_VALUE || id == 0) {
-            throw new IllegalArgumentException("Invalid score ID: " + id);
-        }
-        return id < 0 ? "loc" + -id : String.valueOf(id);
     }
 
     public void handleRemoveScore(Context ctx) {

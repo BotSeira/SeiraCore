@@ -29,12 +29,12 @@ public final class ToolRegistry implements AutoCloseable {
     private final TokenManager tokenManager;
     @Getter
     private final FileUploader fileUploader;
-    private volatile Map<String, Tool> tools = Map.of();
-    private Set<String> configuredNames = Set.of();
     @Getter
     private final Function<String, String> avatarProvider;
     @Getter
     private final CosService cosService;
+    private volatile Map<String, Tool> tools = Map.of();
+    private Set<String> configuredNames = Set.of();
 
     public ToolRegistry(Predicate<String> administrator, Predicate<String> conversationAllowed,
                         TokenManager tokenManager, FileUploader fileUploader, Function<String, String> avatarProvider,

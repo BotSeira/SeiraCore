@@ -45,6 +45,7 @@ public final class ResponsesClient {
     private volatile ModelSelection selection;
     private Duration timeout;
     private AgentConfig config;
+
     public ResponsesClient(AgentConfig config) {
         this.config = config;
         this.endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/responses");
