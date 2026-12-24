@@ -1,5 +1,6 @@
 package xyz.zcraft.seira.agent;
 
+import org.jetbrains.annotations.NotNull;
 import xyz.zcraft.seira.bot.data.Attachment;
 import xyz.zcraft.seira.bot.data.FileUploader;
 import xyz.zcraft.seira.bot.data.GroupBotState;
@@ -138,10 +139,25 @@ public final class AgentChatHandler implements AutoCloseable {
     public static String getRefContent(List<MsgElem> elements) {
         return elements.stream()
                 .filter(Objects::nonNull)
-                .filter(e -> e.content() != null && !e.content().isBlank())
+                .map(AgentChatHandler::toContent)
+                .filter(s -> !s.isBlank())
                 .findFirst()
-                .map(MsgElem::content)
                 .orElse(null);
+    }
+
+    @NotNull
+    private static String toContent(MsgElem elem) {
+        StringBuilder sb = new StringBuilder();
+        if (elem.attachments() != null && !elem.attachments().isEmpty()) {
+            elem.attachments().stream()
+                    .filter(e -> e.url() != null && e.filename() != null)
+                    .map(e -> "![%s](%s)\n".formatted(e.filename(), e.url()))
+                    .forEach(sb::append);
+        }
+        if (elem.content() != null && !elem.content().isBlank()) {
+            sb.append(elem.content());
+        }
+        return sb.toString();
     }
 
     private static boolean isImageFilename(String name) {
