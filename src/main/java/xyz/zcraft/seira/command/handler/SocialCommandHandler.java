@@ -103,6 +103,10 @@ public final class SocialCommandHandler {
         final AtomicReference<Boolean> targetFollowed = new AtomicReference<>();
 
         final OsuToken selfToken = authHelper.updateTokenAndGet(ctx.senderUserId());
+        if (selfToken == null) {
+            ctx.sendReply(PendingMessage.ofMarkdownRaw(CommandUsage.REBIND));
+            return;
+        }
         final var selfUser = OstellaApi.getSelf(selfToken.accessToken()).getContent();
         final String selfOsuAvatar = selfUser.getAvatarUrl();
 
@@ -224,21 +228,24 @@ public final class SocialCommandHandler {
 
     private void updateFriends(Long uid, List<FriendEntry> newFriends) {
         final List<Long> ids = newFriends.stream().map(e -> e.user().getId()).toList();
-        final List<Long> origFollower = UserDataStore.findFollower(uid);
+        final List<Long> origFollowed = UserDataStore.findFollowed(uid);
 
-        origFollower.stream()
+        origFollowed.stream()
                 .filter(i -> !ids.contains(i))
                 .forEach(i -> UserDataStore.removeFollowed(uid, i));
 
         for (FriendEntry friendEntry : newFriends) {
-            if (!UserDataStore.haveFollowed(uid, friendEntry.user().getId())) {
-                UserDataStore.storeFollowed(uid, friendEntry.user().getId());
+            long friendId = friendEntry.user().getId();
+            if (!UserDataStore.haveFollowed(uid, friendId)) {
+                UserDataStore.storeFollowed(uid, friendId);
             }
 
             if (friendEntry.mutual()) {
-                if (!UserDataStore.haveFollowed(friendEntry.user().getId(), uid)) {
-                    UserDataStore.storeFollowed(friendEntry.user().getId(), uid);
+                if (!UserDataStore.haveFollowed(friendId, uid)) {
+                    UserDataStore.storeFollowed(friendId, uid);
                 }
+            } else if (UserDataStore.haveFollowed(friendId, uid)) {
+                UserDataStore.removeFollowed(friendId, uid);
             }
         }
     }

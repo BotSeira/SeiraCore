@@ -37,7 +37,7 @@ public final class AgentChatHandler implements AutoCloseable {
     private final ResponsesClient client;
     private final AgentEngine engine;
     private final Function<String, GroupBotState> botStateGetter;
-    private final Set<String> consented = new HashSet<>();
+    private final Set<String> consented = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile String prompt;
 
     public AgentChatHandler(
@@ -298,7 +298,7 @@ public final class AgentChatHandler implements AutoCloseable {
                                 ctx.sendReply(at(ctx) + "已启用本群AI对话喵。");
                             } else {
                                 if (administrator.test(ctx.senderUserId())) {
-                                    AiPermission.permits(ctx.groupId());
+                                    AiPermission.grant(ctx.groupId());
                                     AiPermission.activate(ctx.groupId());
                                     ctx.sendReply(at(ctx) + "已授权并启用本群AI对话喵。");
                                 } else {

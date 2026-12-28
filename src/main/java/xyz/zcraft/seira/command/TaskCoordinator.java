@@ -33,7 +33,9 @@ import static xyz.zcraft.seira.command.reply.ReplyFactory.at;
 
 public final class TaskCoordinator {
     private static final Logger LOG = LogManager.getLogger(TaskCoordinator.class);
-    private static final ScheduledExecutorService TIMEOUT_SCHEDULER = Executors.newSingleThreadScheduledExecutor();
+    private static final ScheduledExecutorService TIMEOUT_SCHEDULER = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon().name("seira-task-timeout").factory()
+    );
     private final MessageSender messageSender;
     private final DiscordBridgeService discordBridgeService;
     private final ApiRequestStats apiRequestStats = new ApiRequestStats();

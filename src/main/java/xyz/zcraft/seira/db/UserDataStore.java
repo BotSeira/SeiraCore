@@ -103,7 +103,7 @@ public final class UserDataStore {
                 throw e;
             }
         } catch (SQLException e) {
-            throw new RuntimeException("Failed to delete user info", e);
+            throw new RuntimeException("Failed to store user info", e);
         }
     }
 
@@ -126,13 +126,14 @@ public final class UserDataStore {
         try (Connection connection = SqliteDatabase.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, osuId);
-            final ResultSet resultSet = statement.executeQuery();
-            if (resultSet.next()) {
-                return Optional.of(resultSet.getString("username"));
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return Optional.of(resultSet.getString("username"));
+                }
             }
             return Optional.empty();
         } catch (SQLException e) {
-            throw new RuntimeException("Failed to delete user info", e);
+            throw new RuntimeException("Failed to query username", e);
         }
     }
 
@@ -248,6 +249,24 @@ public final class UserDataStore {
         }
     }
 
+    public static List<Long> findFollowed(long selfId) {
+        SqliteDatabase.ensureInitialized();
+        List<Long> followed = new ArrayList<>();
+        String sql = "SELECT followed FROM user_follows WHERE self = ?";
+        try (Connection connection = SqliteDatabase.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, selfId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    followed.add(resultSet.getLong("followed"));
+                }
+            }
+            return followed;
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to query followed users", e);
+        }
+    }
+
     public static void storeFollowed(long selfId, long followed) {
         SqliteDatabase.ensureInitialized();
         String sql = """
@@ -255,8 +274,8 @@ public final class UserDataStore {
                 VALUES(?, ?)
                 ON CONFLICT(self, followed) DO NOTHING
                 """;
-        try (Connection connection = SqliteDatabase.getConnection()) {
-            PreparedStatement statement = connection.prepareStatement(sql);
+        try (Connection connection = SqliteDatabase.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, selfId);
             statement.setLong(2, followed);
             statement.executeUpdate();
@@ -272,8 +291,8 @@ public final class UserDataStore {
                 WHERE self = ?
                 AND followed = ?;
                 """;
-        try (Connection connection = SqliteDatabase.getConnection()) {
-            PreparedStatement statement = connection.prepareStatement(sql);
+        try (Connection connection = SqliteDatabase.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, selfId);
             statement.setLong(2, followed);
             statement.executeUpdate();
@@ -288,8 +307,8 @@ public final class UserDataStore {
                 DELETE FROM user_follows
                 WHERE self = ?;
                 """;
-        try (Connection connection = SqliteDatabase.getConnection()) {
-            PreparedStatement statement = connection.prepareStatement(sql);
+        try (Connection connection = SqliteDatabase.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, selfId);
             return statement.executeUpdate();
         } catch (SQLException e) {
@@ -305,14 +324,14 @@ public final class UserDataStore {
                 WHERE self = ?
                 AND followed = ?;
                 """;
-        try (Connection connection = SqliteDatabase.getConnection()) {
-            PreparedStatement statement = connection.prepareStatement(sql);
+        try (Connection connection = SqliteDatabase.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, selfId);
             statement.setLong(2, followed);
 
-            final ResultSet resultSet = statement.executeQuery();
-
-            return resultSet.next();
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next();
+            }
         } catch (SQLException e) {
             throw new RuntimeException("Failed to lookup follow", e);
         }

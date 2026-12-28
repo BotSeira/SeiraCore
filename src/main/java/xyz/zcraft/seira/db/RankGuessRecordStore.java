@@ -98,7 +98,7 @@ public class RankGuessRecordStore {
         }
     }
 
-    public static long getGamesStarted(Long osuUid, String groupId) {
+    public static long getGamesStarted(String starterOpenId, String groupId) {
         String sql = """
                 SELECT COUNT(*)
                 FROM rank_guess_games g
@@ -107,7 +107,7 @@ public class RankGuessRecordStore {
         if (groupId != null) sql += " AND g.group_id = ?";
         try (Connection connection = SqliteDatabase.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, osuUid);
+            statement.setString(1, starterOpenId);
             if (groupId != null) statement.setString(2, groupId);
             try (ResultSet result = statement.executeQuery()) {
                 result.next();
@@ -341,7 +341,7 @@ public class RankGuessRecordStore {
                 """;
 
         if (gameLimit != null) {
-            sql += " WHERE a.participation > ?";
+            sql += " WHERE a.participation >= ?";
         }
 
         try (Connection connection = SqliteDatabase.getConnection();
@@ -446,7 +446,8 @@ public class RankGuessRecordStore {
                      started_at        INTEGER NOT NULL,
                      ended_at          INTEGER NOT NULL,
                      participant_count INTEGER NOT NULL CHECK (participant_count >= 0),
-                     scoring_version   INTEGER NOT NULL DEFAULT 1
+                     scoring_version   INTEGER NOT NULL DEFAULT 1,
+                     starter_open_id   TEXT
                  );
                 """;
         String rgResultSql = """
@@ -474,6 +475,18 @@ public class RankGuessRecordStore {
                 """;
         try (Statement statement = connection.createStatement()) {
             statement.execute(rgGameSql);
+            boolean hasStarterOpenId = false;
+            try (ResultSet cols = statement.executeQuery("PRAGMA table_info(rank_guess_games)")) {
+                while (cols.next()) {
+                    if ("starter_open_id".equalsIgnoreCase(cols.getString("name"))) {
+                        hasStarterOpenId = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasStarterOpenId) {
+                statement.execute("ALTER TABLE rank_guess_games ADD COLUMN starter_open_id TEXT");
+            }
             statement.execute(rgResultSql);
             statement.execute(rgResultIndex);
             statement.execute(rgGameIndex);
@@ -546,7 +559,7 @@ public class RankGuessRecordStore {
                 SELECT COUNT(*)
                 FROM rank_guess_games g
                 """;
-        if (groupId != null) sql += " AND g.group_id = ?";
+        if (groupId != null) sql += " WHERE g.group_id = ?";
         try (Connection connection = SqliteDatabase.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             if (groupId != null) statement.setString(1, groupId);
@@ -560,6 +573,7 @@ public class RankGuessRecordStore {
     }
 
     public static Map<Long, Integer> getGamesSincePicked(String groupId) {
+        requireText(groupId, "groupId");
         String sql = """
                 WITH group_games AS (
                     SELECT

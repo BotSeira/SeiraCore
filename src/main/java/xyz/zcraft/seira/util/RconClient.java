@@ -44,7 +44,7 @@ public class RconClient implements AutoCloseable {
     private Packet readPacket() throws IOException {
         int length = Integer.reverseBytes(in.readInt());
 
-        if (length < 10)
+        if (length < 10 || length > 4 * 1024 * 1024)
             throw new IOException("Invalid packet length: " + length);
 
         byte[] data = new byte[length];

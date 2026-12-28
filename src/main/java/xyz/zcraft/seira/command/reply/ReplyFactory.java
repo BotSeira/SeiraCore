@@ -251,7 +251,7 @@ public final class ReplyFactory {
         String groupCountText = "";
         String averageGuessedText = "";
         String gameStartedText = "";
-        if (!allGroups && pickedTimes != null && groupGameCount != null) {
+        if (!allGroups && pickedTimes != null && groupGameCount != null && groupGameCount > 0) {
             groupCountText = "> 被猜次数：`%d`，占本群：`%.3f%%`\n".formatted(pickedTimes, (double) pickedTimes / groupGameCount * 100);
         }
         if (!allGroups && rankGuessed != null) {

@@ -493,7 +493,7 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
 
             return ConsoleCommandProcessor.ConsoleResult.success(sb);
         } catch (Exception e) {
-            return ConsoleCommandProcessor.ConsoleResult.failure("Error editing panel: " + e.getMessage());
+            return ConsoleCommandProcessor.ConsoleResult.failure("Error getting group info: " + e.getMessage());
         }
     }
 

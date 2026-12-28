@@ -62,11 +62,11 @@ public class OstellaApi {
             final HttpResponse<String> send = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
             if (send.statusCode() != 200) {
-                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取多人房间失败");
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取好友列表失败");
             }
 
             final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
-            ApiUtil.ensureApiSuccess(r, "获取多人房间失败");
+            ApiUtil.ensureApiSuccess(r, "获取好友列表失败");
             final JsonArray data = ApiUtil.requireResultArray(r, "获取好友响应缺少结果数组");
 
             LinkedList<FriendEntry> followed = new LinkedList<>();
@@ -308,11 +308,11 @@ public class OstellaApi {
             final HttpResponse<String> send = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
             if (send.statusCode() != 200) {
-                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取多人房间失败");
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取好友列表失败");
             }
 
             final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
-            ApiUtil.ensureApiSuccess(r, "获取多人房间失败");
+            ApiUtil.ensureApiSuccess(r, "获取好友列表失败");
             final JsonObject data = r.getData().getAsJsonObject();
 
             return Response.<Room>fromHeaders(send.headers())
@@ -359,7 +359,7 @@ public class OstellaApi {
     }
 
     public static Response<Base64Bytes> getBeatmapResponse(long beatmapId, String mod) {
-        return getBase64BytesResponse("/beatmaps/" + beatmapId + (mod != null ? "?mod=" + mod : ""), "获取谱面失败", null);
+        return getBase64BytesResponse("/beatmaps/" + beatmapId + (mod != null ? "?mod=" + URLEncoder.encode(mod, StandardCharsets.UTF_8) : ""), "获取谱面失败", null);
     }
 
     public static Response<Base64Bytes> getBeatmapUserScores(long beatmapId, long userId) {
@@ -614,10 +614,11 @@ public class OstellaApi {
         }
 
         TimeDurationParser.TimeRange timeRange = getScoreHighlight(scoreId, 10);
+        String skin = skinName == null ? "default" : skinName;
         HttpRequest request = requestBuilder()
                 .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId
                         + "?obscured=true" + timeRange.toQueryString()
-                        + "&skin=" + URLEncoder.encode(skinName, StandardCharsets.UTF_8)))
+                        + "&skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
                 .header("Content-Type", "application/json")
                 .POST(renderRequestBody(qqUpload))
                 .build();
@@ -722,9 +723,10 @@ public class OstellaApi {
                 ? ""
                 : range == TimeDurationParser.TimeRange.ALL ? "&start=0" : range.toQueryString();
 
+        String safeSkin = skin == null ? "default" : skin;
         HttpRequest request = requestBuilder()
                 .uri(URI.create(ENDPOINT + "/replays/renders/preview/" + beatmapId
-                        + "?skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8) + rangeQuery))
+                        + "?skin=" + URLEncoder.encode(safeSkin, StandardCharsets.UTF_8) + rangeQuery))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
@@ -743,8 +745,9 @@ public class OstellaApi {
         if (qqUpload != null) {
             body.add("qqUpload", GSON.toJsonTree(qqUpload));
         }
+        String safeSkin = skin == null ? "default" : skin;
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/showcase/" + beatmapId + "?skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
+                .uri(URI.create(ENDPOINT + "/replays/renders/showcase/" + beatmapId + "?skin=" + URLEncoder.encode(safeSkin, StandardCharsets.UTF_8)))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
@@ -767,10 +770,14 @@ public class OstellaApi {
 
         if (skin == null) skin = "default";
 
+        String rangeQuery = timeRange.toQueryString();
+        if (rangeQuery.startsWith("&")) {
+            rangeQuery = rangeQuery.substring(1);
+        }
         HttpRequest request = requestBuilder()
                 .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId + "?"
-                        + timeRange.toQueryString()
-                        + "&skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
+                        + (rangeQuery.isEmpty() ? "" : rangeQuery + "&")
+                        + "skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
                 .header("Content-Type", "application/json")
                 .POST(renderRequestBody(qqUpload))
                 .build();
@@ -801,7 +808,7 @@ public class OstellaApi {
             final JsonObject data = rawResponse.getData().getAsJsonObject();
 
             return new TimeDurationParser.TimeRange(
-                    Math.max(0, (int) (data.get("start").getAsLong() / 1000)) - extend,
+                    Math.max(0, (int) (data.get("start").getAsLong() / 1000) - extend),
                     (int) (data.get("end").getAsLong() / 1000) + extend
             );
         } catch (IOException | InterruptedException e) {
@@ -928,10 +935,10 @@ public class OstellaApi {
 
             final BeatmapExtended beatmap = GSON.fromJson(data.get("beatmap"), BeatmapExtended.class);
 
-            Double start = data.has("start") ? data.get("start").getAsDouble() : null;
-            Double end = data.has("end") ? data.get("end").getAsDouble() : null;
-            String mods = data.has("mods") ? data.get("mods").getAsString() : null;
-            String selection = data.has("selection") ? data.get("selection").getAsString() : null;
+            Double start = data.has("start") && !data.get("start").isJsonNull() ? data.get("start").getAsDouble() : null;
+            Double end = data.has("end") && !data.get("end").isJsonNull() ? data.get("end").getAsDouble() : null;
+            String mods = data.has("mods") && !data.get("mods").isJsonNull() ? data.get("mods").getAsString() : null;
+            String selection = data.has("selection") && !data.get("selection").isJsonNull() ? data.get("selection").getAsString() : null;
 
             return new ReplayTaskInfo(
                     taskId, status, position, beatmap, data.getAsJsonArray("scores"), start, end, mods, selection);
@@ -1275,7 +1282,7 @@ public class OstellaApi {
             final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
 
             if (send.statusCode() == 404) {
-                final Integer errCode = ApiUtil.extractErrorCode(r);
+                final Integer errCode = r != null ? ApiUtil.extractErrorCode(r) : null;
                 if (errCode != null && errCode == ErrorCode.NO_SCORE_FOUND.getCode()) {
                     throw new ApiRequestException(ErrorCode.NO_SCORE_FOUND.getCode(), "回放上传失败：无法获取对应的成绩", "");
                 }

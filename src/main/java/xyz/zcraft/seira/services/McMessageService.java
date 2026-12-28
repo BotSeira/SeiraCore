@@ -84,18 +84,24 @@ public class McMessageService implements AutoCloseable {
     }
 
     public void tryForwardMessage(String groupId, String username, String content, Map<String, String> nicks) {
-        for (Map.Entry<String, String> entry : nicks.entrySet()) {
-            content = content.replaceAll("<@" + entry.getKey() + ">", "@" + entry.getValue());
-            content = content.replaceAll("<qqbot-at-user id=\"%s\" /> ".formatted(entry.getKey()), "@" + entry.getValue());
+        if (content == null) return;
+        if (nicks != null) {
+            for (Map.Entry<String, String> entry : nicks.entrySet()) {
+                String nick = entry.getValue() == null ? "" : entry.getValue();
+                content = content.replace("<@" + entry.getKey() + ">", "@" + nick);
+                content = content.replace("<qqbot-at-user id=\"%s\" /> ".formatted(entry.getKey()), "@" + nick);
+            }
         }
         final String message = "[%s] %s".formatted(username, content);
         Optional.ofNullable(McServerStore.getGroupBoundId(groupId))
                 .map(connections::get)
+                .filter(WebSocket::isOpen)
                 .ifPresent(ws -> ws.send(GSON.toJson(WsServer.Response.message(message))));
     }
 
     public void onWsPayload(String message, WebSocket conn) {
         final Payload payload = GSON.fromJson(message, Payload.class);
+        if (payload == null) return;
 
         switch (payload.op()) {
             case Payload.Operation.BIND -> handleMinecraftBind(payload, conn);
@@ -118,7 +124,8 @@ public class McMessageService implements AutoCloseable {
         final MessageSender msg = senderRef.get();
         if (msg == null) return;
 
-        final MessageData data = GSON.fromJson(payload.data(), MessageData.class);
+        final MessageData data = payload.data() == null ? null : GSON.fromJson(payload.data(), MessageData.class);
+        if (data == null || data.type() == null) return;
 
         final String username = data.username();
         final String uuid = data.uuid();

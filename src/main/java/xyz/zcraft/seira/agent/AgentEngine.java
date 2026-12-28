@@ -258,7 +258,13 @@ public final class AgentEngine implements AutoCloseable {
                 if (++rounds > 512) throw new IllegalStateException("Agent response limit reached");
                 if (!allowed.test(id)) throw new CancellationException("Conversation disabled");
 
-                var context = new ToolRegistry.ToolContext(id, authors, session.participants, session.names, reply);
+                Map<String, String> participantsSnapshot;
+                Map<String, String> namesSnapshot;
+                synchronized (this) {
+                    participantsSnapshot = Map.copyOf(session.participants);
+                    namesSnapshot = Map.copyOf(session.names);
+                }
+                var context = new ToolRegistry.ToolContext(id, authors, participantsSnapshot, namesSnapshot, reply);
                 var snapshot = tools.snapshot(context);
                 Consumer<PendingMessage> destination = reply;
 
@@ -267,7 +273,7 @@ public final class AgentEngine implements AutoCloseable {
                 var delivered = new AtomicBoolean();
                 Consumer<String> listener = text -> {
                     delivered.set(true);
-                    destination.accept(PendingMessage.ofMarkdownRaw(renderMentions(text, session.participants, uid -> UserDataStore.findGroupOpenIdByUid(id, uid))));
+                    destination.accept(PendingMessage.ofMarkdownRaw(renderMentions(text, participantsSnapshot, uid -> UserDataStore.findGroupOpenIdByUid(id, uid))));
                 };
                 ResponsesClient.Response response;
                 List<AgentInput> requestInput = input;

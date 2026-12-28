@@ -418,7 +418,11 @@ public final class ScoreWatchService implements AutoCloseable {
     }
 
     private void sendNewSpecificScores(SpecificWatchRef watch, List<RecentScore> scores) {
-        List<RecentScore> newScores = scoresAfter(scores, watch.entry.lastScoreIds.get(watch.userId));
+        Long lastScoreId;
+        synchronized (lock) {
+            lastScoreId = watch.entry.lastScoreIds.get(watch.userId);
+        }
+        List<RecentScore> newScores = scoresAfter(scores, lastScoreId);
         for (RecentScore score : newScores.reversed()) {
             if (!isCurrentAndActive(watch)) {
                 return;

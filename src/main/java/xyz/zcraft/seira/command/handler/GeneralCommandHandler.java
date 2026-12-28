@@ -260,7 +260,12 @@ public final class GeneralCommandHandler {
         long noticeId;
 
         if (context.argumentCount() == 1) {
-            noticeId = Long.parseLong(context.argument(0));
+            try {
+                noticeId = Long.parseLong(context.argument(0));
+            } catch (NumberFormatException _) {
+                context.sendReply(PendingMessage.ofMarkdownRaw(at(context) + "用法：/notice [公告ID]"));
+                return;
+            }
         } else {
             noticeId = NoticeStore.getNewestId();
         }
@@ -302,7 +307,8 @@ public final class GeneralCommandHandler {
         var text = Resolver.parseQqMeme(ctx.query()).trim();
 
         for (Map.Entry<String, String> nicks : ctx.nicks().entrySet()) {
-            text = text.replaceAll("<@" + nicks.getKey() + ">", nicks.getValue());
+            String nick = nicks.getValue() == null ? "" : nicks.getValue();
+            text = text.replace("<@" + nicks.getKey() + ">", nick);
         }
 
         final String[] lines = text.split("\n");

@@ -86,7 +86,9 @@ public class Router {
         this.messageSender = messageSender;
         this.configSupplier = java.util.Objects.requireNonNull(configSupplier);
         this.commandExecutor = commandExecutor;
-        this.reportExecutor = Executors.newSingleThreadScheduledExecutor();
+        this.reportExecutor = Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().daemon().name("seira-exception-reporter").factory()
+        );
         this.commandMetric = java.util.Objects.requireNonNull(commandMetric);
         this.selfSupplier = selfSupplier;
         this.interactionHandler = interactionHandler;
@@ -137,7 +139,7 @@ public class Router {
         );
 
         MPWatchCommandHandler multiplayerRoomWatchCommands = new MPWatchCommandHandler(
-                taskCoordinator, resolver, mpWatchService
+                taskCoordinator, resolver, mpWatchService, authHelper::updateTokenAndGet
         );
 
         DcsCommandHandler dcsCommands = new DcsCommandHandler(discordBridgeService);
@@ -299,9 +301,9 @@ public class Router {
                         ```
                         %s
                         """.formatted(ctx.senderUserId() + "@" + ctx.groupId(), ctx.rawContent(), stackTrace, detail).trim();
-                if (s.startsWith("GROUP:")) {
+                if (s.regionMatches(true, 0, "GROUP:", 0, "GROUP:".length())) {
                     messageSender.sendGroupMarkdown(s.substring("GROUP:".length()), message);
-                } else if (s.startsWith("PRIVATE:")) {
+                } else if (s.regionMatches(true, 0, "PRIVATE:", 0, "PRIVATE:".length())) {
                     messageSender.sendPrivateMarkdown(s.substring("PRIVATE:".length()), message);
                 } else {
                     LOG.warn("Unknown exception report destination {}", s);

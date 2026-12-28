@@ -228,8 +228,8 @@ public final class ScoreCommandHandler {
         }
         String player = resolver.player(count == 0 ? null : ctx.argument(0), ctx.senderUserId());
         var version = PpVersion.resolve(selector, OstellaApi.getPpCalculators());
+        final int i = reworkBestWaiting.incrementAndGet();
         try (var _ = taskCoordinator.beginRequest(ctx, "Deranked Best")) {
-            final int i = reworkBestWaiting.incrementAndGet();
             long uid = OstellaApi.resolveUid(player);
             final UserExtended userRaw = OstellaApi.getUserRaw(uid);
             ctx.sendReply(at(ctx) + "正在计算玩家 `%s` 在 `%s` 下的 BP，请稍作等待喵。\n> 目前你在计算队列的第 `%d` 位~"

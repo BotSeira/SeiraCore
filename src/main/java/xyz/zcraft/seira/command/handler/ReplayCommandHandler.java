@@ -80,6 +80,8 @@ public final class ReplayCommandHandler {
             UserSettingStore.setSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN, target);
 
             ctx.sendReply(at(ctx) + "已将你的回放渲染皮肤设置为 `%s` 喵。".formatted(target));
+        } else {
+            ctx.sendReply(at(ctx) + "用法：/rskin [#编号]");
         }
     }
 

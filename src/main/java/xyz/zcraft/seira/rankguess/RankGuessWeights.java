@@ -70,7 +70,7 @@ public class RankGuessWeights {
                 GroupState state = new GroupState();
                 if (snapshot.scoreRecords() != null) {
                     snapshot.scoreRecords().forEach((scoreId, count) -> {
-                        if (scoreId != null && scoreId > 0 && count != null && count > 0) {
+                        if (scoreId != null && scoreId != 0 && count != null && count > 0) {
                             state.scoreRecords.put(scoreId, count);
                         }
                     });
@@ -84,7 +84,7 @@ public class RankGuessWeights {
                 }
                 if (snapshot.scoreWishes() != null) {
                     for (Long scoreId : snapshot.scoreWishes()) {
-                        if (scoreId != null && scoreId > 0) {
+                        if (scoreId != null && scoreId != 0) {
                             state.scoreWishes.add(scoreId);
                         }
                     }
@@ -308,7 +308,10 @@ public class RankGuessWeights {
             });
         });
 
-        double accumulation = bindings.values().stream().mapToDouble(uid -> users.getOrDefault(uid, 1.0)).sum();
+        double accumulation = users.values().stream().mapToDouble(Double::doubleValue).sum();
+        if (accumulation <= 0) {
+            return Map.of();
+        }
 
         return users.entrySet().stream()
                 .collect(Collectors.toMap(

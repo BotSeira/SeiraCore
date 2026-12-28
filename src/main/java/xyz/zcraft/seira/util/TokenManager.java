@@ -84,6 +84,7 @@ public class TokenManager implements AutoCloseable {
 
         while (!isValid()) {
             ensureOpen();
+            boolean shouldSleep = false;
             synchronized (this) {
                 ensureOpen();
                 if (isValid()) {
@@ -96,13 +97,16 @@ public class TokenManager implements AutoCloseable {
                     break;
                 } catch (Exception e) {
                     LOG.error("Failed to fetch token during startup. Retrying in 5 seconds...", e);
-                    try {
-                        //noinspection BusyWait
-                        Thread.sleep(5000L);
-                    } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        throw new IllegalStateException("Startup interrupted while waiting for access token", ie);
-                    }
+                    shouldSleep = true;
+                }
+            }
+            if (shouldSleep) {
+                try {
+                    //noinspection BusyWait
+                    Thread.sleep(5000L);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Startup interrupted while waiting for access token", ie);
                 }
             }
         }

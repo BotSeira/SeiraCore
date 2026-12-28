@@ -56,7 +56,7 @@ public class ApiUtil {
         if (!payload.isSuccess()) {
             Integer errorCode = extractErrorCode(payload);
             String message = payload.getMessage() != null ? payload.getMessage() : fallbackMessage;
-            throw new ApiRequestException(errorCode, message, payload.getData().toString());
+            throw new ApiRequestException(errorCode, message, payload.getData() != null ? payload.getData().toString() : null);
         }
     }
 

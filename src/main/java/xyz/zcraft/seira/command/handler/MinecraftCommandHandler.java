@@ -153,21 +153,26 @@ public class MinecraftCommandHandler {
                 return;
             }
 
+            int port;
             try {
-                Integer.parseInt(ctx.argument(2));
+                port = Integer.parseInt(ctx.argument(2));
             } catch (NumberFormatException e) {
                 ctx.sendReply(at(ctx) + "用法: /mcrcon bind <服务器地址> <RCON端口> <RCON密码> <true/false>");
+                return;
+            }
+            if (port < 1 || port > 65535) {
+                ctx.sendReply(at(ctx) + "RCON 端口必须在 1 到 65535 之间。");
                 return;
             }
 
             McRconStore.bindGroup(
                     ctx.groupId(),
                     ctx.argument(1),
-                    Integer.parseInt(ctx.argument(2)),
+                    port,
                     ctx.argument(3),
                     Boolean.parseBoolean(ctx.argument(4))
             );
-            ctx.sendReply(at(ctx) + "已绑定 RCON: `%s:%d`".formatted(ctx.argument(1), Integer.parseInt(ctx.argument(2))));
+            ctx.sendReply(at(ctx) + "已绑定 RCON: `%s:%d`".formatted(ctx.argument(1), port));
         }
     }
 
@@ -194,7 +199,10 @@ public class MinecraftCommandHandler {
         }
 
         try (RconClient client = new RconClient(current.serverHost(), current.serverPort())) {
-            client.authenticate(current.rconSecret());
+            if (!client.authenticate(current.rconSecret())) {
+                ctx.sendReply(at(ctx) + "RCON 认证失败，请检查密码配置。");
+                return;
+            }
             final String result = client.execute(ctx.query());
             ctx.sendReply(at(ctx) + """
                     已执行指令:
