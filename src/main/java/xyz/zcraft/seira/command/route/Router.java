@@ -235,6 +235,7 @@ public class Router {
                 .register(scoreCommands::handleReplayClip, "rep")
                 .register(replayCommands::handleReplayRender, "r")
                 .register(replayCommands::handleReplaySkins, "rskin")
+                .register(replayCommands::handleReplayConfig, "rconfig")
                 .register(replayCommands::handleShowcaseRender, "rsc")
                 .register(beatmapCommands::handleBeatmapset, "ms")
                 .register(beatmapCommands::handleSearchSet, "sms")

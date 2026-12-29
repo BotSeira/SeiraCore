@@ -10,6 +10,7 @@ import xyz.zcraft.seira.command.parse.TargetResolver;
 import xyz.zcraft.seira.command.reply.CommandUsage;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
 import xyz.zcraft.seira.db.UserSettingStore;
+import xyz.zcraft.seira.db.UserSettingStore.UserSetting;
 import xyz.zcraft.seira.util.TimeDurationParser;
 
 import java.util.Objects;
@@ -49,6 +50,65 @@ public final class ReplayCommandHandler {
         this.replayResults = replayResults;
         this.adminAuthorizer = adminAuthorizer;
         this.interactionHandler = interactionHandler;
+    }
+
+    private static String optionLabel(UserSetting setting, String value) {
+        // QQ 的指令标签在 show 含半角百分号时可能回退为完整指令。
+        if (setting == UserSetting.DIM) return Math.round(Double.parseDouble(value) * 100) + "％";
+        return switch (value) {
+            case "true" -> "开启";
+            case "false" -> "关闭";
+            case "default" -> "常规";
+            default -> value;
+        };
+    }
+
+    public void handleReplayConfig(Context ctx) {
+        if (ctx.argumentCount() > 2) {
+            ctx.sendReply(at(ctx) + "用法：/rconfig [配置项] [可选值]");
+            return;
+        }
+
+        var stored = UserSettingStore.getAllSettings(ctx.senderUserId());
+        StringBuilder message = new StringBuilder(at(ctx) + "当前回放生成设置");
+        if (ctx.argumentCount() == 0) {
+            UserSetting skin = UserSetting.REPLAY_SKIN;
+            String current = stored.getOrDefault(skin.getKey(), skin.getDefaultValue());
+            message.append("\n> 回放皮肤：√[").append(current).append("] ").append(cmd("/rskin", "[...]"));
+        }
+        boolean found = false;
+        for (UserSetting setting : UserSetting.values()) {
+            if (setting.getLabel() == null) continue;
+            if (ctx.argumentCount() > 0 && !setting.getKey().equalsIgnoreCase(ctx.argument(0))) continue;
+            found = true;
+            String current = setting.current(stored);
+            if (ctx.argumentCount() == 2) {
+                String value = ctx.argument(1).toLowerCase(java.util.Locale.ROOT);
+                if (setting.getOptions().contains(value)) {
+                    UserSettingStore.setSetting(ctx.senderUserId(), setting, value);
+                    ctx.sendReply(at(ctx) + "已将你的" + setting.getLabel() + "设置为 `" + optionLabel(setting, value)
+                            + "` 喵。\n" + cmd("/rconfig", "查看全部设置"));
+                    return;
+                }
+                message.append("\n无效的选项，请从下方选择喵。");
+            }
+            String command = "/rconfig " + setting.getKey();
+            message.append("\n> ").append(setting.getLabel()).append("：");
+            boolean compact = ctx.argumentCount() == 0 && setting.getOptions().size() > 3;
+            for (String value : setting.getOptions()) {
+                boolean selected = value.equals(current);
+                if (compact && !selected) continue;
+                String link = cmd(command + " " + value, "[" + optionLabel(setting, value) + "]");
+                message.append(selected ? "√" + link : link).append(" ");
+            }
+            if (compact) message.append(cmd(command, "[...]"));
+        }
+        if (!found) {
+            ctx.sendReply(at(ctx) + "未找到该配置项喵。" + cmd("/rconfig", "查看全部设置"));
+            return;
+        }
+        if (ctx.argumentCount() > 0) message.append("\n").append(cmd("/rconfig", "查看全部设置"));
+        ctx.sendReply(message.toString());
     }
 
     public void handleReplaySkins(Context ctx) {
@@ -106,13 +166,13 @@ public final class ReplayCommandHandler {
             }
         }
 
-        final String skin = UserSettingStore.getSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN);
+        final var renderConfig = UserSettingStore.replayConfig(ctx.senderUserId());
 
         try (var _ = taskCoordinator.beginRequest(ctx, "Score Render", false)) {
             ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "正在获取谱面以及回放文件，请稍作等待喵..."));
             var ids = targets.score(ctx, target, remembered);
             var upload = taskCoordinator.createVideoUploadRequest(ctx);
-            var task = OstellaApi.createReplayRenderTask(ids.scoreId(), range, upload, skin);
+            var task = OstellaApi.createReplayRenderTask(ids.scoreId(), range, upload, renderConfig);
             history.remember(ctx, ids);
             videoRenderRecord.updateRenderTask(ctx.senderUserId(), task.taskId());
             ctx.sendReply(replyFactory.replayMessage(ctx, task));
@@ -183,7 +243,7 @@ public final class ReplayCommandHandler {
             }
         }
 
-        final String skin = UserSettingStore.getSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN);
+        final var renderConfig = UserSettingStore.replayConfig(ctx.senderUserId());
 
         try (var _ = taskCoordinator.beginRequest(ctx, "Showcase Render", false)) {
             ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "正在获取谱面以及回放文件，请稍作等待喵..."));
@@ -197,7 +257,7 @@ public final class ReplayCommandHandler {
                 scoreTargets = ids.toArray(String[]::new);
 
             }
-            var task = OstellaApi.createReplayShowcaseTask(resolved.beatmapId(), scoreTargets, upload, skin);
+            var task = OstellaApi.createReplayShowcaseTask(resolved.beatmapId(), scoreTargets, upload, renderConfig);
             history.remember(ctx, resolved);
             videoRenderRecord.updateRenderTask(ctx.senderUserId(), task.taskId());
             ctx.sendReply(replyFactory.replayMessage(ctx, task));

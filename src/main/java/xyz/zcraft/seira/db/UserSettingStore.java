@@ -6,6 +6,8 @@ import org.apache.logging.log4j.Logger;
 
 import java.sql.*;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public final class UserSettingStore {
@@ -98,6 +100,23 @@ public final class UserSettingStore {
         return settings;
     }
 
+    public static Map<String, Object> replayConfig(String openId) {
+        var stored = getAllSettings(openId);
+        Map<String, Object> config = new LinkedHashMap<>();
+        for (UserSetting setting : UserSetting.values()) {
+            if (setting == UserSetting.REPLAY_SKIN) {
+                config.put("skin", stored.getOrDefault(setting.key, setting.defaultValue));
+            } else if (setting.label != null) {
+                String value = setting.current(stored);
+                config.put(setting.key, switch (value) {
+                    case "true", "false" -> Boolean.valueOf(value);
+                    default -> setting == UserSetting.DIM ? Double.valueOf(value) : value;
+                });
+            }
+        }
+        return config;
+    }
+
     public static void removeSetting(String openId, UserSetting setting) {
         final String key = setting.getKey();
 
@@ -119,14 +138,32 @@ public final class UserSettingStore {
 
     @Getter
     public enum UserSetting {
-        REPLAY_SKIN("replay_skin", "default");
+        REPLAY_SKIN("replay_skin", "default", null),
+        VIDEO("replayEnableVideo", "false", "背景视频", "true", "false"),
+        STORYBOARD("replayEnableStoryboard", "true", "故事板", "true", "false"),
+        DIM("replayBackgroundDim", "0.8", "背景暗化", "0", "0.5", "0.7", "0.8", "0.9", "1"),
+        KEYS("replayShowKeys", "true", "按键显示", "true", "false"),
+        ERROR("replayShowHitError", "true", "判定误差条", "true", "false"),
+        STRAIN("replayShowStrain", "true", "难度曲线", "true", "false"),
+        CURSOR("beatmapPreviewCursor", "default", "谱面预览光标",
+                "default", "spline", "bezier", "circular", "linear", "axis", "aggressive", "flower", "momentum");
 
         private final String key;
         private final String defaultValue;
 
-        UserSetting(String key, String defaultValue) {
+        private final String label;
+        private final List<String> options;
+
+        UserSetting(String key, String defaultValue, String label, String... options) {
+            this.label = label;
+            this.options = List.of(options);
             this.key = key;
             this.defaultValue = defaultValue;
+        }
+
+        public String current(Map<String, String> stored) {
+            String value = stored.getOrDefault(key, defaultValue);
+            return options.contains(value) ? value : defaultValue;
         }
     }
 }

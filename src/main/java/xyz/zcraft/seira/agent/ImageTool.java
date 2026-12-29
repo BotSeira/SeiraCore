@@ -12,8 +12,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 final class ImageTool {
@@ -23,7 +25,8 @@ final class ImageTool {
     private static final String OMITTED_BASE64 = "[base64 image omitted]";
 
     static JsonElement execute(AgentConfig config, ResponsesClient.ModelSelection selection, boolean edit,
-                               JsonObject args, ToolRegistry.ToolContext context) throws IOException, InterruptedException {
+                               JsonObject args, ToolRegistry.ToolContext context,
+                               Function<byte[], String> uploadImage) throws IOException, InterruptedException {
         String model = edit ? selection.models().edit() : selection.models().image();
         if (model == null || model.isBlank()) {
             return GSON.toJsonTree(Map.of("error", edit ? "Image edit model is not configured" : "Image model is not configured"));
@@ -58,10 +61,28 @@ final class ImageTool {
                 throw new IOException("Image request " + route + " HTTP status " + response.statusCode() + " with body " + response.body());
             }
             var responseJson = JsonParser.parseString(response.body()).getAsJsonObject();
-            var message = parse(responseJson);
+            var message = prepareMessage(responseJson, uploadImage);
             context.notice().accept(message);
             return result(responseJson, message);
         }
+    }
+
+    static PendingMessage prepareMessage(JsonObject response, Function<byte[], String> uploadImage) throws IOException {
+        var message = parse(response);
+        String data = message.getFileBase64();
+        if (data == null) return message;
+
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(data.replace("\r", "").replace("\n", ""));
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Invalid Base64 image returned by image model", e);
+        }
+        String url = uploadImage.apply(bytes);
+        if (url == null || !httpUrl(url)) throw new IOException("Image upload returned an invalid URL");
+        message.setFileBase64(null);
+        message.setFileUrl(url);
+        return message.doUpload(false);
     }
 
     static JsonObject result(JsonObject response, PendingMessage message) {

@@ -457,7 +457,7 @@ public final class RankGuessCommandHandler {
 
         boolean activated = false;
 
-        final String skin = UserSettingStore.getSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN);
+        final var renderConfig = UserSettingStore.replayConfig(ctx.senderUserId());
 
         try (var _ = taskCoordinator.beginRequest(ctx, "Rank Guess Render", false)) {
             final PendingMessage message = PendingMessage.ofMarkdownRaw(at(ctx) + RandomReply.loading());
@@ -498,7 +498,7 @@ public final class RankGuessCommandHandler {
             ctx.sendReply(PendingMessage.ofMarkdownRaw(content));
 
             var renderTask = OstellaApi.createObscuredReplayRenderTask(
-                    round.scoreId(), taskCoordinator.createVideoUploadRequest(ctx), skin
+                    round.scoreId(), taskCoordinator.createVideoUploadRequest(ctx), renderConfig
             );
 
             var warning = SCHEDULER.schedule(

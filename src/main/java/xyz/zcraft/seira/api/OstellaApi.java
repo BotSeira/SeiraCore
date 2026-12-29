@@ -608,19 +608,17 @@ public class OstellaApi {
         }
     }
 
-    public static ReplayTaskInfo createObscuredReplayRenderTask(long scoreId, QqUploadRequest qqUpload, String skinName) {
+    public static ReplayTaskInfo createObscuredReplayRenderTask(long scoreId, QqUploadRequest qqUpload, Map<String, Object> renderConfig) {
         if (scoreId <= 0) {
             throw new IllegalArgumentException("成绩ID必须为正整数");
         }
 
         TimeDurationParser.TimeRange timeRange = getScoreHighlight(scoreId, 10);
-        String skin = skinName == null ? "default" : skinName;
         HttpRequest request = requestBuilder()
                 .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId
-                        + "?obscured=true" + timeRange.toQueryString()
-                        + "&skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
+                        + "?obscured=true" + timeRange.toQueryString()))
                 .header("Content-Type", "application/json")
-                .POST(renderRequestBody(qqUpload))
+                .POST(HttpRequest.BodyPublishers.ofString(renderRequestBody(qqUpload, renderConfig).toString()))
                 .build();
 
         return getReplayTaskInfo(request);
@@ -710,23 +708,17 @@ public class OstellaApi {
     }
 
     public static ReplayTaskInfo createBeatmapPreviewTask(long beatmapId, String mods, TimeDurationParser.TimeRange range,
-                                                          QqUploadRequest qqUpload, String skin) {
-        JsonObject body = new JsonObject();
-        if (mods != null && !mods.isBlank()) {
-            body.addProperty("mods", mods);
-        }
-        if (qqUpload != null) {
-            body.add("qqUpload", GSON.toJsonTree(qqUpload));
-        }
+                                                          QqUploadRequest qqUpload, Map<String, Object> renderConfig) {
+        JsonObject body = renderRequestBody(qqUpload, renderConfig);
+        if (mods != null && !mods.isBlank()) body.addProperty("mods", mods);
 
         String rangeQuery = range == null
                 ? ""
                 : range == TimeDurationParser.TimeRange.ALL ? "&start=0" : range.toQueryString();
 
-        String safeSkin = skin == null ? "default" : skin;
         HttpRequest request = requestBuilder()
                 .uri(URI.create(ENDPOINT + "/replays/renders/preview/" + beatmapId
-                        + "?skin=" + URLEncoder.encode(safeSkin, StandardCharsets.UTF_8) + rangeQuery))
+                        + rangeQuery.replaceFirst("^&", "?")))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
@@ -734,20 +726,17 @@ public class OstellaApi {
     }
 
     public static ReplayTaskInfo createReplayShowcaseTask(long beatmapId, String[] scoreTargets,
-                                                          QqUploadRequest qqUpload, String skin) {
+                                                          QqUploadRequest qqUpload, Map<String, Object> renderConfig) {
         scoreTargets = scoreTargets == null ? new String[0] : scoreTargets;
 
         if (scoreTargets.length == 0) {
             throw new RuntimeException("同屏回放需要至少一个ID。");
         }
 
-        JsonObject body = GSON.toJsonTree(Map.of("ids", scoreTargets)).getAsJsonObject();
-        if (qqUpload != null) {
-            body.add("qqUpload", GSON.toJsonTree(qqUpload));
-        }
-        String safeSkin = skin == null ? "default" : skin;
+        JsonObject body = renderRequestBody(qqUpload, renderConfig);
+        body.add("ids", GSON.toJsonTree(scoreTargets));
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/showcase/" + beatmapId + "?skin=" + URLEncoder.encode(safeSkin, StandardCharsets.UTF_8)))
+                .uri(URI.create(ENDPOINT + "/replays/renders/showcase/" + beatmapId))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
@@ -763,23 +752,16 @@ public class OstellaApi {
 
     public static ReplayTaskInfo createReplayRenderTask(String scoreId,
                                                         TimeDurationParser.TimeRange timeRange,
-                                                        QqUploadRequest qqUpload, String skin) {
+                                                        QqUploadRequest qqUpload, Map<String, Object> renderConfig) {
         if (timeRange == null) {
             timeRange = getScoreHighlight(scoreId, 5);
         }
 
-        if (skin == null) skin = "default";
-
-        String rangeQuery = timeRange.toQueryString();
-        if (rangeQuery.startsWith("&")) {
-            rangeQuery = rangeQuery.substring(1);
-        }
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId + "?"
-                        + (rangeQuery.isEmpty() ? "" : rangeQuery + "&")
-                        + "skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
+                .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId
+                        + timeRange.toQueryString().replaceFirst("^&", "?")))
                 .header("Content-Type", "application/json")
-                .POST(renderRequestBody(qqUpload))
+                .POST(HttpRequest.BodyPublishers.ofString(renderRequestBody(qqUpload, renderConfig).toString()))
                 .build();
 
         return getReplayTaskInfo(request);
@@ -1007,13 +989,11 @@ public class OstellaApi {
         }
     }
 
-    private static HttpRequest.BodyPublisher renderRequestBody(QqUploadRequest qqUpload) {
-        if (qqUpload == null) {
-            return HttpRequest.BodyPublishers.noBody();
-        }
+    private static JsonObject renderRequestBody(QqUploadRequest qqUpload, Map<String, Object> renderConfig) {
         JsonObject body = new JsonObject();
-        body.add("qqUpload", GSON.toJsonTree(qqUpload));
-        return HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8);
+        body.add("renderConfig", GSON.toJsonTree(renderConfig));
+        if (qqUpload != null) body.add("qqUpload", GSON.toJsonTree(qqUpload));
+        return body;
     }
 
     public static RenderStat getRenderStat(String jobId) {

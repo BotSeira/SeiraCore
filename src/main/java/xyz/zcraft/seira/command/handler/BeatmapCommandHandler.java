@@ -135,13 +135,13 @@ public final class BeatmapCommandHandler {
             }
         }
 
-        final String skin = UserSettingStore.getSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN);
+        final var renderConfig = UserSettingStore.replayConfig(ctx.senderUserId());
 
         try (var _ = taskCoordinator.beginRequest(ctx, "Beatmap Preview Render")) {
             ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "正在获取谱面以及回放文件，请稍作等待喵..."));
             var qqUpload = taskCoordinator.createVideoUploadRequest(ctx);
             var ids = targets.beatmap(ctx, target, remembered);
-            var task = OstellaApi.createBeatmapPreviewTask(ids.beatmapId(), mods, range, qqUpload, skin);
+            var task = OstellaApi.createBeatmapPreviewTask(ids.beatmapId(), mods, range, qqUpload, renderConfig);
             history.remember(ctx, ids);
             videoRenderRecord.updateRenderTask(ctx.senderUserId(), task.taskId());
             ctx.sendReply(replyFactory.replayMessage(ctx, task));

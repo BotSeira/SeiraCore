@@ -468,7 +468,8 @@ class JavaTools {
                         .toJson(),
                 Set.of(),
                 Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
-                (args, context) -> ImageTool.execute(config, selection.get(), false, args, context))
+                (args, context) -> ImageTool.execute(config, selection.get(), false, args, context,
+                        bytes -> registry.getCosService().upload(bytes, PendingMessage.FileType.IMAGE)))
         );
 
         registry.register(new ToolRegistry.Tool(
@@ -483,7 +484,8 @@ class JavaTools {
                         .toJson(),
                 Set.of(),
                 Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
-                (args, context) -> ImageTool.execute(config, selection.get(), true, args, context))
+                (args, context) -> ImageTool.execute(config, selection.get(), true, args, context,
+                        bytes -> registry.getCosService().upload(bytes, PendingMessage.FileType.IMAGE)))
         );
 
         registry.register(new ToolRegistry.Tool(

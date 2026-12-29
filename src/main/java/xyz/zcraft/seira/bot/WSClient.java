@@ -343,7 +343,7 @@ public class WSClient extends WebSocketClient {
             AUDIO_ACTION (1 << 29)
             PUBLIC_GUILD_MESSAGES (1 << 30) // 消息事件，此为公域的消息事件
          */
-        data.addProperty("intents", 1 << 25 | 1 << 26 | 1 << 28 | 1 << 30 | 1 << 24);
+        data.addProperty("intents", 1 | 1 << 25 | 1 << 26 | 1 << 28 | 1 << 30 | 1 << 24);
 
         JsonObject payload = new JsonObject();
         payload.addProperty("op", 2);
