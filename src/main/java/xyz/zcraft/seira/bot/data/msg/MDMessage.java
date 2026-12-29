@@ -18,7 +18,7 @@ public class MDMessage extends PendingMessage {
 
     public static MDMessage ofMarkdown(String markdown, List<List<Button>> buttons) {
         MDMessage message = new MDMessage();
-        message.setMsgType(MSG_TYPE_MARKDOWN);
+        message.setMsgType(MessageType.MARKDOWN);
         message.setMarkdown(markdown);
         message.setButtons(buttons);
         return message;
@@ -54,5 +54,10 @@ public class MDMessage extends PendingMessage {
         content.add("style", GSON.toJsonTree(Map.of("font_size", "small")));
         keyboard.add("content", content);
         return keyboard;
+    }
+
+    @Override
+    public String getRealContent() {
+        return getMarkdown();
     }
 }

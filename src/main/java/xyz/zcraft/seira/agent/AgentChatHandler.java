@@ -227,6 +227,10 @@ public final class AgentChatHandler implements AutoCloseable {
                 text, getRefContent(elements), List.of(), System.currentTimeMillis(), null));
     }
 
+    public void recordCommandResult(String groupId, String command, String content) {
+        if (enabled(groupId)) engine.recordCommandResult(groupId, command, content);
+    }
+
     public void rememberNames(String groupId, Map<String, String> names) {
         if (enabled(groupId)) engine.rememberNames(groupId, names);
     }

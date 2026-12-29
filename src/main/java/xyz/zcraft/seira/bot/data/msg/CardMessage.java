@@ -16,7 +16,7 @@ public class CardMessage extends PendingMessage {
 
     public static CardMessage ofCard(String title, String description, String url, String picUrl) {
         CardMessage message = new CardMessage();
-        message.setMsgType(MSG_TYPE_CARD);
+        message.setMsgType(MessageType.CARD);
         message.setTitle(title);
         message.setDescription(description);
         message.setUrl(url);
@@ -36,5 +36,10 @@ public class CardMessage extends PendingMessage {
         card.add("content", content);
 
         return card;
+    }
+
+    @Override
+    public String getRealContent() {
+        return "[卡片消息:%s %s]".formatted(title, description);
     }
 }

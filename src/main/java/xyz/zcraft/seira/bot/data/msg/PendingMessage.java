@@ -1,34 +1,26 @@
 package xyz.zcraft.seira.bot.data.msg;
 
 import lombok.Data;
+import lombok.Getter;
 import xyz.zcraft.seira.bot.data.FileInfo;
 
 import java.util.List;
 
 @Data
 public class PendingMessage {
-    public static final int MSG_TYPE_TEXT = 0;
-    public static final int MSG_TYPE_MEDIA = 7;
-    public static final int MSG_TYPE_MARKDOWN = 2;
-    public static final int MSG_TYPE_CARD = 8;
-    public static final int FILE_TYPE_IMAGE = 1;
-    public static final int FILE_TYPE_VIDEO = 2;
-    public static final int FILE_TYPE_VOICE = 3;
-    public static final int FILE_TYPE_FILE = 4;
-
     private String content;
-    private int msgType;
+    private MessageType msgType = null;
     private String fileUrl = null;
     private String fileBase64 = null;
     private FileInfo uploadedMedia = null;
-    private int fileType = -1;
+    private FileType fileType = null;
     private boolean upload = true;
     private MessageReference messageReference = null;
 
     public static PendingMessage ofString(String content) {
         final PendingMessage message = new PendingMessage();
         message.content = content;
-        message.msgType = MSG_TYPE_TEXT;
+        message.msgType = MessageType.TEXT;
         return message;
     }
 
@@ -42,16 +34,16 @@ public class PendingMessage {
 
     public static PendingMessage ofImageBase64(String imageBase64) {
         final PendingMessage message = new PendingMessage();
-        message.fileType = FILE_TYPE_IMAGE;
-        message.msgType = MSG_TYPE_MEDIA;
+        message.fileType = FileType.IMAGE;
+        message.msgType = MessageType.MEDIA;
         message.fileBase64 = imageBase64;
         return message;
     }
 
     public static PendingMessage ofVideoUrl(String videoUrl) {
         final PendingMessage message = new PendingMessage();
-        message.fileType = FILE_TYPE_VIDEO;
-        message.msgType = MSG_TYPE_MEDIA;
+        message.fileType = FileType.VIDEO;
+        message.msgType = MessageType.MEDIA;
         message.fileUrl = videoUrl;
         return message;
     }
@@ -61,8 +53,8 @@ public class PendingMessage {
             throw new IllegalArgumentException("Uploaded file's file info is required");
         }
         final PendingMessage message = new PendingMessage();
-        message.fileType = FILE_TYPE_VIDEO;
-        message.msgType = MSG_TYPE_MEDIA;
+        message.fileType = FileType.VIDEO;
+        message.msgType = MessageType.MEDIA;
         message.uploadedMedia = fileInfo;
         message.fileUrl = sourceUrl;
         return message;
@@ -70,16 +62,16 @@ public class PendingMessage {
 
     public static PendingMessage ofVoiceUrl(String voiceUrl) {
         final PendingMessage message = new PendingMessage();
-        message.fileType = FILE_TYPE_VOICE;
-        message.msgType = MSG_TYPE_MEDIA;
+        message.fileType = FileType.VOICE;
+        message.msgType = MessageType.MEDIA;
         message.fileUrl = voiceUrl;
         return message;
     }
 
     public static PendingMessage ofFileUrl(String fileUrl) {
         final PendingMessage message = new PendingMessage();
-        message.fileType = FILE_TYPE_FILE;
-        message.msgType = MSG_TYPE_MEDIA;
+        message.fileType = FileType.FILE;
+        message.msgType = MessageType.MEDIA;
         message.fileUrl = fileUrl;
         return message;
     }
@@ -95,10 +87,37 @@ public class PendingMessage {
     }
 
     public String getRealContent() {
-        if (this instanceof MDMessage md) {
-            return md.getMarkdown();
-        } else {
-            return getContent();
+        return switch (msgType) {
+            case TEXT -> getContent();
+            case MEDIA -> switch (fileType) {
+                case IMAGE -> "[图片]";
+                case VIDEO -> "[视频]";
+                case VOICE -> "[语音]";
+                case FILE -> "[文件]";
+            };
+            case MARKDOWN, CARD -> null;
+        };
+    }
+
+    public enum MessageType {
+        TEXT(0), MEDIA(7), MARKDOWN(2), CARD(8);
+
+        @Getter
+        private final int value;
+
+        MessageType(int value) {
+            this.value = value;
+        }
+    }
+
+    public enum FileType {
+        IMAGE(1), VIDEO(2), VOICE(3), FILE(4);
+
+        @Getter
+        private final int value;
+
+        FileType(int value) {
+            this.value = value;
         }
     }
 }

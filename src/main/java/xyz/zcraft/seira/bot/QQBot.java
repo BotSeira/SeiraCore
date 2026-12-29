@@ -18,7 +18,6 @@ import xyz.zcraft.seira.console.ConsoleCommandProcessor;
 import xyz.zcraft.seira.console.ConsoleRuntimeControl;
 import xyz.zcraft.seira.console.OstellaCacheControlClient;
 import xyz.zcraft.seira.db.UserDataStore;
-import xyz.zcraft.seira.discord.DiscordBridgeService;
 import xyz.zcraft.seira.rankguess.RankGuessGameService;
 import xyz.zcraft.seira.services.*;
 import xyz.zcraft.seira.util.AdminRegistry;
@@ -52,7 +51,6 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
     private final RankGuessGameService rankGuessGameService;
     private final AgentChatHandler agentHandler;
     private final RealtimeServiceInterruptionNotifier interruptionNotifier;
-    private final DiscordBridgeService discordBridgeService;
     private final AppConfig startupConfig;
     private final Router router;
     private final AttachmentHandler attachmentHandler;
@@ -94,8 +92,8 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
 
         this.interruptionNotifier = new RealtimeServiceInterruptionNotifier(sender);
 
-        LOG.info("Initializing Discord bridge service");
-        this.discordBridgeService = new DiscordBridgeService(config.discord(), config.bridge(), sender);
+//        LOG.info("Initializing Discord bridge service");
+//        this.discordBridgeService = new DiscordBridgeService(config.discord(), config.bridge(), sender);
 
         LOG.info("Initializing score watch service");
         ScoreWatchApi scoreWatchApi = new ScoreWatchApi(config.ostella().endpoint(), config.ostella().token());
@@ -154,7 +152,6 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
                 watchService,
                 challengeService,
                 mpWatchService,
-                discordBridgeService,
                 rankGuessGameService,
                 executors.commandTasks(),
                 BotStat::incrementCommands,
@@ -215,7 +212,6 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
                         tokenManager::getToken,
                         router,
                         attachmentHandler,
-                        discordBridgeService,
                         executors.gatewayEvents(),
                         interactionHandler
                 );
@@ -291,7 +287,6 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
         watchService.close();
         challengeService.close();
         mpWatchService.close();
-        discordBridgeService.close();
         tokenManager.close();
     }
 

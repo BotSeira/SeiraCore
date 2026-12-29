@@ -58,10 +58,10 @@ public class MessageSender {
         return new QqUploadRequest(token.token(), groupMessage ? "groups" : "users", targetId);
     }
 
-    public FileInfo uploadPrivateMedia(String userId, int fileType, String url, boolean uploadCos) {
+    public FileInfo uploadPrivateMedia(String userId, PendingMessage.FileType fileType, String url, boolean uploadCos) {
         LOG.info("Uploading private media for user {}, fileType {}, url {}", userId, fileType, url);
 
-        if (uploadCos && fileType == PendingMessage.FILE_TYPE_VIDEO) {
+        if (uploadCos && fileType == PendingMessage.FileType.VIDEO) {
             try {
                 return QQApi.uploadPrivateFileByParts(tokenManager.getToken(), userId, url);
             } catch (RuntimeException e) {
@@ -85,10 +85,10 @@ public class MessageSender {
         );
     }
 
-    public FileInfo uploadGroupMedia(String groupId, int fileType, String url, boolean uploadCos) {
+    public FileInfo uploadGroupMedia(String groupId, PendingMessage.FileType fileType, String url, boolean uploadCos) {
         LOG.info("Uploading group media for group {}, fileType {}, url {}", groupId, fileType, url);
 
-        if (uploadCos && fileType == PendingMessage.FILE_TYPE_VIDEO) {
+        if (uploadCos && fileType == PendingMessage.FileType.VIDEO) {
             try {
                 return QQApi.uploadGroupFileByParts(tokenManager.getToken(), groupId, url);
             } catch (RuntimeException e) {
@@ -134,7 +134,7 @@ public class MessageSender {
         }
     }
 
-    public FileInfo uploadPrivateMediaBase64(String userId, int fileType, String base64Str) {
+    public FileInfo uploadPrivateMediaBase64(String userId, PendingMessage.FileType fileType, String base64Str) {
         try {
             return QQApi.uploadPrivateMediaBase64(tokenManager.getToken(), userId, fileType, base64Str);
         } catch (RuntimeException e) {
@@ -143,7 +143,7 @@ public class MessageSender {
         }
     }
 
-    public FileInfo uploadGroupMediaBase64(String groupId, int fileType, String base64Str) {
+    public FileInfo uploadGroupMediaBase64(String groupId, PendingMessage.FileType fileType, String base64Str) {
         try {
             return QQApi.uploadGroupMediaBase64(tokenManager.getToken(), groupId, fileType, base64Str);
         } catch (RuntimeException e) {
@@ -154,28 +154,28 @@ public class MessageSender {
 
     public SentMessage sendPrivateText(String userId, String content) {
         Message message = new Message();
-        message.setMsgType(PendingMessage.MSG_TYPE_TEXT);
+        message.setMsgType(PendingMessage.MessageType.TEXT.getValue());
         message.setContent(content);
         return sendPrivateMessage(userId, message);
     }
 
     public SentMessage sendGroupText(String groupId, String content) {
         Message message = new Message();
-        message.setMsgType(PendingMessage.MSG_TYPE_TEXT);
+        message.setMsgType(PendingMessage.MessageType.TEXT.getValue());
         message.setContent(content);
         return sendGroupMessage(groupId, message);
     }
 
     public SentMessage sendGroupMarkdown(String groupId, String content) {
         Message message = new Message();
-        message.setMsgType(PendingMessage.MSG_TYPE_MARKDOWN);
+        message.setMsgType(PendingMessage.MessageType.MARKDOWN.getValue());
         message.setMarkdown(Message.MessageMarkdown.of(content));
         return sendGroupMessage(groupId, message);
     }
 
     public SentMessage sendPrivateMarkdown(String userId, String content) {
         Message message = new Message();
-        message.setMsgType(PendingMessage.MSG_TYPE_MARKDOWN);
+        message.setMsgType(PendingMessage.MessageType.MARKDOWN.getValue());
         message.setMarkdown(Message.MessageMarkdown.of(content));
         return sendPrivateMessage(userId, message);
     }

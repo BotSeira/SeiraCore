@@ -16,8 +16,6 @@ import xyz.zcraft.seira.command.route.Router;
 import xyz.zcraft.seira.config.AppConfig;
 import xyz.zcraft.seira.data.MessageMention;
 import xyz.zcraft.seira.db.UserDataStore;
-import xyz.zcraft.seira.discord.DiscordBridgeService;
-import xyz.zcraft.seira.discord.QqIncomingMessage;
 import xyz.zcraft.seira.interaction.data.InteractionEvent;
 
 import java.net.URI;
@@ -45,7 +43,6 @@ public class WSClient extends WebSocketClient {
     private final AtomicLong sequence = new AtomicLong(-1);
     private final Router router;
     private final AttachmentHandler attachmentHandler;
-    private final DiscordBridgeService discordBridgeService;
     private final InteractionHandler interactionHandler;
     private volatile boolean heartbeatAcked = true;
     @Setter
@@ -57,7 +54,6 @@ public class WSClient extends WebSocketClient {
             Supplier<AccessToken> tokenSupplier,
             Router router,
             AttachmentHandler attachmentHandler,
-            DiscordBridgeService discordBridgeService,
             Executor eventExecutor,
             InteractionHandler interactionHandler
     ) {
@@ -66,7 +62,6 @@ public class WSClient extends WebSocketClient {
         this.tokenSupplier = tokenSupplier;
         this.router = java.util.Objects.requireNonNull(router);
         this.attachmentHandler = java.util.Objects.requireNonNull(attachmentHandler);
-        this.discordBridgeService = java.util.Objects.requireNonNull(discordBridgeService);
         this.eventExecutor = java.util.Objects.requireNonNull(eventExecutor);
         this.interactionHandler = interactionHandler;
 
@@ -279,29 +274,6 @@ public class WSClient extends WebSocketClient {
 
         List<Attachment> attachments = parseAttachments(data);
         Map<String, String> mentions = parseMentions(data);
-
-        if (!openId.equals(config.qq().selfId())) {
-            String resultName = "QQ用户";
-            for (String name : List.of("member_nickname", "nickname", "username", "member_name", "member_openid")) {
-                if (author.has(name) && !author.get(name).isJsonNull()) {
-                    String value = author.get(name).getAsString();
-                    if (!value.isBlank()) {
-                        resultName = value;
-                        break;
-                    }
-                }
-            }
-
-            discordBridgeService.acceptQqMessage(new QqIncomingMessage(
-                    groupId,
-                    openId,
-                    resultName,
-                    msgId,
-                    stripSelfMention(content),
-                    attachments,
-                    mentions
-            ));
-        }
 
         router.rememberMentionNames(groupId, mentions);
         router.onGroupMessageReceived(

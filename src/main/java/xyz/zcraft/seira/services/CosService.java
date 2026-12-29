@@ -82,11 +82,11 @@ public class CosService implements AutoCloseable {
         return "file";
     }
 
-    public String uploadFromUrl(String sourceUrl, int fileType) {
+    public String uploadFromUrl(String sourceUrl, PendingMessage.FileType fileType) {
         return uploadFromUrl(sourceUrl, fileType, null);
     }
 
-    public String uploadFromUrl(String sourceUrl, int fileType, String objectKey) {
+    public String uploadFromUrl(String sourceUrl, PendingMessage.FileType fileType, String objectKey) {
         LOG.info("Processing file upload from url: {}", sourceUrl);
 
         DownloadedMedia media = downloadMedia(sourceUrl);
@@ -130,10 +130,10 @@ public class CosService implements AutoCloseable {
 
     public UploadedImage uploadImage(byte[] bytes) {
         final ImageDimensions imageDimensions = readImageDimensions(bytes);
-        return new UploadedImage(upload(bytes, PendingMessage.FILE_TYPE_IMAGE), imageDimensions.width, imageDimensions.height);
+        return new UploadedImage(upload(bytes, PendingMessage.FileType.IMAGE), imageDimensions.width, imageDimensions.height);
     }
 
-    public String upload(byte[] content, int fileType) {
+    public String upload(byte[] content, PendingMessage.FileType fileType) {
         if (content == null || content.length == 0) {
             throw new IllegalArgumentException("Cannot upload empty media to COS");
         }
@@ -212,7 +212,7 @@ public class CosService implements AutoCloseable {
         }
     }
 
-    private String buildObjectKey(int fileType, String sourceUrl, String contentType) {
+    private String buildObjectKey(PendingMessage.FileType fileType, String sourceUrl, String contentType) {
         String prefix = normalizePrefix(config.keyPrefix());
         String date = LocalDate.now().toString();
         String extension = detectExtension(fileType, sourceUrl, contentType);
@@ -220,7 +220,7 @@ public class CosService implements AutoCloseable {
         return prefix + date + "/" + filename;
     }
 
-    private String detectExtension(int fileType, String sourceUrl, String contentType) {
+    private String detectExtension(PendingMessage.FileType fileType, String sourceUrl, String contentType) {
         String fromUrl = extensionFromUrl(sourceUrl);
         if (fromUrl != null) {
             return fromUrl;
@@ -248,10 +248,10 @@ public class CosService implements AutoCloseable {
             }
         }
 
-        return fileType == PendingMessage.FILE_TYPE_VIDEO ? ".mp4" : ".bin";
+        return fileType == PendingMessage.FileType.VIDEO ? ".mp4" : ".bin";
     }
 
-    private String detectContentType(byte[] content, int fileType) {
+    private String detectContentType(byte[] content, PendingMessage.FileType fileType) {
         if (content.length >= 8
                 && content[0] == (byte) 0x89 && content[1] == 0x50
                 && content[2] == 0x4e && content[3] == 0x47) {
@@ -270,7 +270,7 @@ public class CosService implements AutoCloseable {
                 && content[8] == 0x57 && content[9] == 0x45 && content[10] == 0x42 && content[11] == 0x50) {
             return "image/webp";
         }
-        return fileType == PendingMessage.FILE_TYPE_IMAGE ? "image/png" : "application/octet-stream";
+        return fileType == PendingMessage.FileType.IMAGE ? "image/png" : "application/octet-stream";
     }
 
     private String normalizePrefix(String keyPrefix) {

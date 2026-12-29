@@ -16,7 +16,6 @@ import xyz.zcraft.seira.bot.data.msg.*;
 import xyz.zcraft.seira.command.reply.CommandUsage;
 import xyz.zcraft.seira.data.SendResult;
 import xyz.zcraft.seira.data.UploadedImage;
-import xyz.zcraft.seira.discord.DiscordBridgeService;
 import xyz.zcraft.seira.exception.NoBindException;
 import xyz.zcraft.seira.services.ApiRequestStats;
 import xyz.zcraft.seira.services.BotStat;
@@ -37,7 +36,6 @@ public final class TaskCoordinator {
             Thread.ofPlatform().daemon().name("seira-task-timeout").factory()
     );
     private final MessageSender messageSender;
-    private final DiscordBridgeService discordBridgeService;
     private final ApiRequestStats apiRequestStats = new ApiRequestStats();
     private final ReplayResultStore replayResults;
     private final BiConsumer<Context, Exception> reporter;
@@ -45,12 +43,10 @@ public final class TaskCoordinator {
     public TaskCoordinator(
             MessageSender messageSender,
             ReplayResultStore replayResults,
-            DiscordBridgeService discordBridgeService,
             BiConsumer<Context, Exception> reporter
     ) {
         this.messageSender = messageSender;
         this.replayResults = replayResults;
-        this.discordBridgeService = java.util.Objects.requireNonNull(discordBridgeService);
         this.reporter = reporter;
     }
 
@@ -210,7 +206,7 @@ public final class TaskCoordinator {
     @NotNull
     public SendResult sendOutboundMessage(String targetId, String messageId, boolean groupMessage, PendingMessage pendingMsg, AtomicInteger messageSeqCounter) {
         Message message = new Message();
-        message.setMsgType(pendingMsg.getMsgType());
+        message.setMsgType(pendingMsg.getMsgType().getValue());
         message.setMsgId(messageId);
         if (messageSeqCounter != null) {
             message.setMsgSeq(messageSeqCounter.getAndIncrement());
@@ -221,13 +217,13 @@ public final class TaskCoordinator {
         }
 
         if (pendingMsg instanceof MDMessage md) {
-            message.setMsgType(PendingMessage.MSG_TYPE_MARKDOWN);
+            message.setMsgType(PendingMessage.MessageType.MARKDOWN.getValue());
             message.setMarkdown(Message.MessageMarkdown.of(md.getMarkdown()));
             if (md.hasKeyboard()) {
                 message.setKeyboard(md.getKeyboard());
             }
         } else if (pendingMsg instanceof CardMessage card) {
-            message.setMsgType(PendingMessage.MSG_TYPE_CARD);
+            message.setMsgType(PendingMessage.MessageType.CARD.getValue());
             message.setCard(card.toCardJson());
         } else {
             message.setContent(pendingMsg.getContent());
@@ -266,13 +262,6 @@ public final class TaskCoordinator {
             sentMessage = messageSender.sendGroupMessage(targetId, message);
         } else {
             sentMessage = messageSender.sendPrivateMessage(targetId, message);
-        }
-
-        if (sentMessage != null && groupMessage) {
-            PendingMessage portableResult = uploadResult
-                    ? pendingMsg
-                    : PendingMessage.ofString("媒体文件上传失败");
-            discordBridgeService.acceptQqCommandReply(targetId, portableResult);
         }
 
         final boolean success = uploadResult && sentMessage != null;

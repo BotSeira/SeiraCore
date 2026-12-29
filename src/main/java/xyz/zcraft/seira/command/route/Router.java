@@ -27,7 +27,6 @@ import xyz.zcraft.seira.command.reply.ReplyFactory;
 import xyz.zcraft.seira.config.AppConfig;
 import xyz.zcraft.seira.data.UploadedImage;
 import xyz.zcraft.seira.db.UserDataStore;
-import xyz.zcraft.seira.discord.DiscordBridgeService;
 import xyz.zcraft.seira.rankguess.RankGuessGameService;
 import xyz.zcraft.seira.services.AiPermission;
 import xyz.zcraft.seira.services.BindService;
@@ -76,7 +75,7 @@ public class Router {
     public Router(
             MessageSender messageSender, Supplier<AppConfig> configSupplier, AdminRegistry admins,
             WebServer webServer, ScoreWatchService watchService, ChallengeService challengeService, MPWatchService mpWatchService,
-            DiscordBridgeService discordBridgeService, RankGuessGameService rankGuessGameService, Executor commandExecutor,
+            RankGuessGameService rankGuessGameService, Executor commandExecutor,
             Runnable commandMetric, Function<byte[], UploadedImage> imageUploader, Supplier<QQUser> selfSupplier,
             AgentChatHandler agentHandler, InteractionHandler interactionHandler,
             BindService bindService, McMessageService mcMessageService, Function<String, GroupBotState> botStateGetter
@@ -95,7 +94,7 @@ public class Router {
         this.mcMessageService = mcMessageService;
         this.aiChatHandler = agentHandler;
         this.authHelper = new OsuAuthHelper(startupConfig.binding());
-        this.taskCoordinator = new TaskCoordinator(messageSender, replayResults, discordBridgeService, this::reportException);
+        this.taskCoordinator = new TaskCoordinator(messageSender, replayResults, this::reportException);
         ReplyFactory replyFactory = new ReplyFactory(configSupplier, interactionHandler);
         Resolver resolver = new Resolver();
         TargetResolver targetResolver = new TargetResolver(resolver, this::getAccessTokenFor);
@@ -142,8 +141,6 @@ public class Router {
                 taskCoordinator, resolver, mpWatchService, authHelper::updateTokenAndGet
         );
 
-        DcsCommandHandler dcsCommands = new DcsCommandHandler(discordBridgeService);
-
         RankGuessCommandHandler rankGuessCommands = new RankGuessCommandHandler(
                 taskCoordinator, replyFactory, rankGuessGameService, resolver, admins::isAdmin, this::getAvatar, imageUploader, rankPpService
         );
@@ -169,7 +166,7 @@ public class Router {
         this.commandRegistry = createCommandRegistry(
                 bindingCommands, scoreCommands, beatmapCommands, socialCommands,
                 replayCommands, generalCommands, watchCommands, specificScoreWatchCommands,
-                multiplayerRoomWatchCommands, dcsCommands, rankGuessCommands, aiChatHandler,
+                multiplayerRoomWatchCommands, rankGuessCommands, aiChatHandler,
                 whatIfCommands, addPpCommands, ncmHandler, minecraftCommands,
                 gachaCommands
         );
@@ -194,7 +191,7 @@ public class Router {
             BeatmapCommandHandler beatmapCommands, SocialCommandHandler socialCommands,
             ReplayCommandHandler replayCommands, GeneralCommandHandler generalCommands,
             WatchCommandHandler watchCommands, SpecificScoreWatchCommandHandler specificScoreWatchCommands,
-            MPWatchCommandHandler multiplayerRoomWatchCommands, DcsCommandHandler dcsCommands,
+            MPWatchCommandHandler multiplayerRoomWatchCommands,
             RankGuessCommandHandler rankGuessCommands, AgentChatHandler aiChatHandler, WhatIfCommandHandler whatIfCommands,
             AddPpCommandHandler addPpCommands, NcmHandler ncmHandler,
             MinecraftCommandHandler minecraftCommands, GachaCommandHandler gachaCommands
@@ -441,7 +438,16 @@ public class Router {
                 return;
             }
 
-            Context context = parseResult.context().withReplies(replies);
+            Context command = parseResult.context().withReplies(replies);
+            Context context = group && activatedAi
+                    ? command.withRecorder(content -> {
+                try {
+                    aiChatHandler.recordCommandResult(groupId, command.command(), content);
+                } catch (RuntimeException e) {
+                    LOG.warn("Failed to record command reply for {}", messageId, e);
+                }
+            })
+                    : command;
 
             commandExecutor.execute(() -> {
                 try {

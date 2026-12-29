@@ -16,9 +16,9 @@ public final class MPNotifier {
     }
 
     public boolean sendResult(MPWatchService.WatchEntry watch, String groupId, byte[] imageBytes) {
-        final FileInfo fileInfo = messageSender.uploadGroupMediaBase64(groupId, PendingMessage.FILE_TYPE_IMAGE, Base64.getEncoder().encodeToString(imageBytes));
+        final FileInfo fileInfo = messageSender.uploadGroupMediaBase64(groupId, PendingMessage.FileType.IMAGE, Base64.getEncoder().encodeToString(imageBytes));
         Message message = new Message();
-        message.setMsgType(PendingMessage.MSG_TYPE_MEDIA);
+        message.setMsgType(PendingMessage.MessageType.MEDIA.getValue());
         message.setMedia(fileInfo);
         return messageSender.sendGroupMessage(groupId, message) != null;
 //        final UploadedImage uploadedImage = messageSender.uploadImageToCos(imageBytes);

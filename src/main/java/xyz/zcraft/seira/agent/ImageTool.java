@@ -196,7 +196,7 @@ final class ImageTool {
         if (rawBase64) return PendingMessage.ofImageBase64(value);
         if (!httpUrl(value)) return null;
         var message = PendingMessage.ofFileUrl(value);
-        message.setFileType(PendingMessage.FILE_TYPE_IMAGE);
+        message.setFileType(PendingMessage.FileType.IMAGE);
         return message;
     }
 }
