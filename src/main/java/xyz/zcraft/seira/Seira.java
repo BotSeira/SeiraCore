@@ -41,6 +41,7 @@ public class Seira {
             LOG.warn("Debug mode is enabled");
         }
 
+        @SuppressWarnings("resource")
         SeiraApplication application = new SeiraApplication(config);
         runApplication(application::run, application::close);
     }

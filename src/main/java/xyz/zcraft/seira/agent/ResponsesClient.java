@@ -5,12 +5,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.NotNull;
 import xyz.zcraft.seira.config.AgentConfig;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.io.*;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.URI;
@@ -24,28 +22,35 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 public final class ResponsesClient {
+    private static final ScheduledThreadPoolExecutor READ_TIMEOUTS =
+            new ScheduledThreadPoolExecutor(1, Thread.ofPlatform().daemon().name("responses-timeout").factory());
     private static final Logger requestLogger = LogManager.getLogger("AgentRequestsLogger");
     private static final Logger agentLogger = LogManager.getLogger("AgentLogger");
-    private final HttpClient CLIENT;
-    private final URI endpoint;
-    private final String apiKey;
-    private final AgentConfig.Models models;
-    private final Duration timeout;
-    private final AgentConfig config;
+
+    static {
+        READ_TIMEOUTS.setRemoveOnCancelPolicy(true);
+    }
+
+    private HttpClient CLIENT;
+    private URI endpoint;
+    private String apiKey;
+    private volatile ModelSelection selection;
+    private Duration timeout;
+    private AgentConfig config;
 
     public ResponsesClient(AgentConfig config) {
         this.config = config;
         this.endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/responses");
         this.apiKey = config.apiKey();
-        this.models = config.models();
+        reloadModels(config);
         this.timeout = Duration.ofSeconds(config.timeoutSeconds());
         final ProxySelector proxySelector = config.proxy().enabled()
                 ? ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port()))
@@ -90,12 +95,68 @@ public final class ResponsesClient {
         return new AgentInput.Text(role, content);
     }
 
+    private static InputStream withReadTimeout(InputStream stream, Duration timeout) {
+        return new FilterInputStream(stream) {
+            @Override
+            public int read(byte @NotNull [] buffer, int offset, int length) throws IOException {
+                var waiting = new AtomicBoolean(true);
+                var deadline = READ_TIMEOUTS.schedule(() -> {
+                    if (!waiting.getAndSet(false)) return;
+                    try {
+                        stream.close();
+                    } catch (IOException ignored) {
+                    }
+                }, timeout.toMillis(), TimeUnit.MILLISECONDS);
+
+                try {
+                    int count = super.read(buffer, offset, length);
+                    if (waiting.getAndSet(false)) return count;
+                } catch (IOException error) {
+                    if (waiting.getAndSet(false)) throw error;
+                    throw readTimeout(error);
+                } finally {
+                    deadline.cancel(false);
+                }
+                throw readTimeout(null);
+            }
+
+            private HttpTimeoutException readTimeout(IOException cause) {
+                var error = new HttpTimeoutException("Responses stream received no data for " + timeout.toSeconds() + "s");
+                error.initCause(cause);
+                return error;
+            }
+        };
+    }
+
+    ModelSelection selection() {
+        return selection;
+    }
+
+    void reloadModels(AgentConfig config) {
+        selection = new ModelSelection(config.models(), config.modelRoutes());
+    }
+
+    public void reloadConfig(AgentConfig config) {
+        this.config = config;
+        this.endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/responses");
+        this.apiKey = config.apiKey();
+        reloadModels(config);
+        this.timeout = Duration.ofSeconds(config.timeoutSeconds());
+        final ProxySelector proxySelector = config.proxy().enabled()
+                ? ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port()))
+                : ProxySelector.getDefault();
+
+        this.CLIENT.close();
+
+        this.CLIENT = HttpClient.newBuilder().connectTimeout(timeout).proxy(proxySelector).build();
+    }
+
     Response create(
             String previousId, String instructions, List<AgentInput> input, Map<String, ToolRegistry.Tool> tools,
             Consumer<String> onMessage, UUID sessionUuid
     ) throws Exception {
         JsonObject body = new JsonObject();
-        body.addProperty("model", models.chat());
+        body.addProperty("model", selection.models().chat());
         body.addProperty("instructions", instructions);
         body.addProperty("stream", true);
         body.addProperty("store", true);
@@ -183,18 +244,8 @@ public final class ResponsesClient {
                 throw new ResponseException("Responses HTTP status " + response.statusCode() + ", " + line, response.statusCode(), details);
             }
 
-            var deadline = CompletableFuture.delayedExecutor(timeout.toMillis(), TimeUnit.MILLISECONDS);
-            var finished = new AtomicBoolean();
-            deadline.execute(() -> {
-                if (!finished.get()) try {
-                    stream.close();
-                } catch (IOException ignored) {
-                }
-            });
-
-            try {
+            try (var reader = new BufferedReader(new InputStreamReader(withReadTimeout(stream, timeout), StandardCharsets.UTF_8))) {
                 var messages = new MessageBuffer(onMessage);
-                var reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
                 StringBuilder data = new StringBuilder();
                 String line;
 
@@ -239,10 +290,11 @@ public final class ResponsesClient {
                 }
 
                 throw new IOException("Responses stream ended without completion");
-            } finally {
-                finished.set(true);
             }
         }
+    }
+
+    record ModelSelection(AgentConfig.Models models, AgentConfig.ModelRoutes routes) {
     }
 
     record Response(String id, List<OutputItem> output) {

@@ -6,9 +6,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import xyz.zcraft.seira.agent.AgentChatHandler;
 import xyz.zcraft.seira.bot.data.*;
-import xyz.zcraft.seira.challenge.ChallengeService;
-import xyz.zcraft.seira.challenge.OstellaChallengeApi;
-import xyz.zcraft.seira.challenge.SqliteChallengeStore;
 import xyz.zcraft.seira.command.AttachmentHandler;
 import xyz.zcraft.seira.command.InteractionHandler;
 import xyz.zcraft.seira.command.route.Router;
@@ -17,8 +14,6 @@ import xyz.zcraft.seira.config.RuntimeConfig;
 import xyz.zcraft.seira.console.ConsoleCommandProcessor;
 import xyz.zcraft.seira.console.ConsoleRuntimeControl;
 import xyz.zcraft.seira.console.OstellaCacheControlClient;
-import xyz.zcraft.seira.db.UserDataStore;
-import xyz.zcraft.seira.discord.DiscordBridgeService;
 import xyz.zcraft.seira.rankguess.RankGuessGameService;
 import xyz.zcraft.seira.services.*;
 import xyz.zcraft.seira.util.AdminRegistry;
@@ -47,12 +42,10 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
     @Getter
     private final MessageSender sender;
     private final ScoreWatchService watchService;
-    private final ChallengeService challengeService;
     private final MPWatchService mpWatchService;
     private final RankGuessGameService rankGuessGameService;
     private final AgentChatHandler agentHandler;
     private final RealtimeServiceInterruptionNotifier interruptionNotifier;
-    private final DiscordBridgeService discordBridgeService;
     private final AppConfig startupConfig;
     private final Router router;
     private final AttachmentHandler attachmentHandler;
@@ -63,8 +56,8 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
     private final AtomicReference<WSClient> activeClient = new AtomicReference<>();
     private final ShutdownRequest shutdownRequest = new ShutdownRequest(this::prepareStop, this::stop, Duration.ofSeconds(10));
     private final InteractionHandler interactionHandler;
-    private volatile Thread runnerThread;
     private final RuntimeConfig runtimeConfig;
+    private volatile Thread runnerThread;
 
     public QQBot(
             RuntimeConfig runtimeConfig,
@@ -94,8 +87,8 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
 
         this.interruptionNotifier = new RealtimeServiceInterruptionNotifier(sender);
 
-        LOG.info("Initializing Discord bridge service");
-        this.discordBridgeService = new DiscordBridgeService(config.discord(), config.bridge(), sender);
+//        LOG.info("Initializing Discord bridge service");
+//        this.discordBridgeService = new DiscordBridgeService(config.discord(), config.bridge(), sender);
 
         LOG.info("Initializing score watch service");
         ScoreWatchApi scoreWatchApi = new ScoreWatchApi(config.ostella().endpoint(), config.ostella().token());
@@ -106,12 +99,6 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
                 new SqliteSpecificScoreWatchStore(),
                 Duration.ofMinutes(config.seira().effectiveSpecificWatchIntervalMinutes())
         );
-        this.challengeService = new ChallengeService(
-                new OstellaChallengeApi(config.ostella().endpoint(), config.ostella().token()),
-                new SqliteChallengeStore(),
-                (group, openId, uid) -> UserDataStore.isGroupMember(group, openId)
-                        && java.util.Objects.equals(UserDataStore.findBoundUid(openId), uid),
-                (group, message) -> sender.sendGroupMarkdown(group, message) != null);
 
         LOG.info("Initializing multiplayer room watch service");
         this.mpWatchService = new MPWatchService(
@@ -138,7 +125,8 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
                 group -> QQApi.getGroupBotState(tokenManager.getToken(), group),
                 (groupId, url, fileName) -> QQApi.uploadGroupFileByParts(tokenManager.getToken(), groupId, url, fileName),
                 tokenManager,
-                this::getAvatar
+                this::getAvatar,
+                this.cos
         );
 
         this.attachmentHandler = new AttachmentHandler(executors.attachmentDownloads());
@@ -151,9 +139,7 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
                 admins,
                 webServer,
                 watchService,
-                challengeService,
                 mpWatchService,
-                discordBridgeService,
                 rankGuessGameService,
                 executors.commandTasks(),
                 BotStat::incrementCommands,
@@ -188,9 +174,7 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
         runnerThread = Thread.currentThread();
         tokenManager.start();
         watchService.start();
-        challengeService.start();
         mpWatchService.start();
-//        discordBridgeService.start();
         LOG.info("Starting bot connection loop...");
 
         while (running.get()) {
@@ -214,7 +198,6 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
                         tokenManager::getToken,
                         router,
                         attachmentHandler,
-                        discordBridgeService,
                         executors.gatewayEvents(),
                         interactionHandler
                 );
@@ -288,9 +271,7 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
         }
         agentHandler.close();
         watchService.close();
-        challengeService.close();
         mpWatchService.close();
-        discordBridgeService.close();
         tokenManager.close();
     }
 
@@ -492,7 +473,7 @@ public class QQBot implements AutoCloseable, ConsoleRuntimeControl {
 
             return ConsoleCommandProcessor.ConsoleResult.success(sb);
         } catch (Exception e) {
-            return ConsoleCommandProcessor.ConsoleResult.failure("Error editing panel: " + e.getMessage());
+            return ConsoleCommandProcessor.ConsoleResult.failure("Error getting group info: " + e.getMessage());
         }
     }
 

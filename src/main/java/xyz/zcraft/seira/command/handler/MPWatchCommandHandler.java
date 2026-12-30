@@ -20,6 +20,7 @@ import xyz.zcraft.seira.watch.RoomWatchView;
 
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -42,15 +43,26 @@ public final class MPWatchCommandHandler {
     private final TaskCoordinator taskCoordinator;
     private final MPWatchService watchService;
     private final Resolver resolver;
+    private final Function<String, OsuToken> tokenProvider;
 
     public MPWatchCommandHandler(
             TaskCoordinator taskCoordinator,
             Resolver resolver,
             MPWatchService watchService
     ) {
+        this(taskCoordinator, resolver, watchService, UserDataStore::findOsuToken);
+    }
+
+    public MPWatchCommandHandler(
+            TaskCoordinator taskCoordinator,
+            Resolver resolver,
+            MPWatchService watchService,
+            Function<String, OsuToken> tokenProvider
+    ) {
         this.taskCoordinator = Objects.requireNonNull(taskCoordinator);
         this.resolver = Objects.requireNonNull(resolver);
         this.watchService = Objects.requireNonNull(watchService);
+        this.tokenProvider = Objects.requireNonNull(tokenProvider);
     }
 
     private static String formatRoom(RoomWatchView view) {
@@ -124,8 +136,10 @@ public final class MPWatchCommandHandler {
                     String.join(", ", match.teams().teamB()
                     ).trim()
             );
-        } else {
+        } else if (match.players() != null && !match.players().isEmpty()) {
             teamString = "> `%s` vs `%s`".formatted(match.players().getFirst(), match.players().getLast());
+        } else {
+            teamString = "";
         }
 
         final PendingMessage msg = PendingMessage.ofMarkdownRaw(
@@ -176,9 +190,9 @@ public final class MPWatchCommandHandler {
 
         RoomTarget target;
         if (startArgumentCount == 0) {
-            final OsuToken osuToken = UserDataStore.findOsuToken(ctx.senderUserId());
+            final OsuToken osuToken = tokenProvider.apply(ctx.senderUserId());
             if (osuToken == null) {
-                ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "由于未绑定账户，无法获取当前房间，请手动提供ID~"));
+                ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "由于未绑定账户或授权已失效，无法获取当前房间，请手动提供ID或重新绑定~"));
                 return;
             }
             final Response<Room> Room = OstellaApi.getMultiplayerRoom(osuToken.accessToken());
@@ -194,43 +208,48 @@ public final class MPWatchCommandHandler {
             final Matcher lazerMatcher = LAZER_ROOM_URL.matcher(ctx.argument(index));
             final Matcher stableMatcher = STABLE_ROOM_URL.matcher(ctx.argument(index));
 
-            if (lazerMatcher.matches()) {
-                roomId = Long.parseLong(lazerMatcher.group(1));
-                version = MPVersion.LAZER;
-                index++;
-            } else if (stableMatcher.matches()) {
-                roomId = Long.parseLong(stableMatcher.group(1));
-                version = MPVersion.STABLE;
-                index++;
-            } else if (ctx.argument(index).matches("\\d+")) {
-                roomId = Long.parseLong(ctx.argument(index++));
-                if (ctx.argumentCount() > index) {
-                    String arg = ctx.argument(index);
-                    if ("stable".equalsIgnoreCase(arg) || "stb".equalsIgnoreCase(arg)) {
-                        version = MPVersion.STABLE;
-                        index++;
-                    } else if ("lazer".equalsIgnoreCase(arg) || "lzr".equalsIgnoreCase(arg)) {
-                        version = MPVersion.LAZER;
-                        index++;
+            try {
+                if (lazerMatcher.matches()) {
+                    roomId = Long.parseLong(lazerMatcher.group(1));
+                    version = MPVersion.LAZER;
+                    index++;
+                } else if (stableMatcher.matches()) {
+                    roomId = Long.parseLong(stableMatcher.group(1));
+                    version = MPVersion.STABLE;
+                    index++;
+                } else if (ctx.argument(index).matches("\\d+")) {
+                    roomId = Long.parseLong(ctx.argument(index++));
+                    if (ctx.argumentCount() > index) {
+                        String arg = ctx.argument(index);
+                        if ("stable".equalsIgnoreCase(arg) || "stb".equalsIgnoreCase(arg)) {
+                            version = MPVersion.STABLE;
+                            index++;
+                        } else if ("lazer".equalsIgnoreCase(arg) || "lzr".equalsIgnoreCase(arg)) {
+                            version = MPVersion.LAZER;
+                            index++;
+                        }
                     }
-                }
-            } else {
-                ctx.sendReply("请指定监视目标喵。");
-                return;
-            }
-
-            for (int i = index; i < ctx.argumentCount(); i++) {
-                final String arg = ctx.argument(i);
-                final Matcher boMatcher = BO.matcher(arg);
-
-                if (boMatcher.matches()) {
-                    customBo = Integer.valueOf(boMatcher.group(1));
-                } else if (arg.matches("\\d+")) {
-                    customWarmups = Integer.parseInt(arg);
                 } else {
-                    ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "未知的参数: " + arg));
+                    ctx.sendReply("请指定监视目标喵。");
                     return;
                 }
+
+                for (int i = index; i < ctx.argumentCount(); i++) {
+                    final String arg = ctx.argument(i);
+                    final Matcher boMatcher = BO.matcher(arg);
+
+                    if (boMatcher.matches()) {
+                        customBo = Integer.valueOf(boMatcher.group(1));
+                    } else if (arg.matches("\\d+")) {
+                        customWarmups = Integer.parseInt(arg);
+                    } else {
+                        ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "未知的参数: " + arg));
+                        return;
+                    }
+                }
+            } catch (NumberFormatException _) {
+                ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + "数字参数超出范围或无效。"));
+                return;
             }
 
             target = new RoomTarget(roomId, version, customBo, customWarmups);

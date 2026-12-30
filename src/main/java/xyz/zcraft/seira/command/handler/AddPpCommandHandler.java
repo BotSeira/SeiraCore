@@ -1,5 +1,7 @@
 package xyz.zcraft.seira.command.handler;
 
+import xyz.zcraft.osu.model.ModSettings;
+import xyz.zcraft.osu.parser.data.beatmap.DifficultyAttributes;
 import xyz.zcraft.seira.addpp.AddPpApi;
 import xyz.zcraft.seira.addpp.AddPpQuery;
 import xyz.zcraft.seira.api.OstellaApi;
@@ -14,6 +16,7 @@ import xyz.zcraft.seira.command.reply.CommandUsage;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.ToLongFunction;
 import java.util.regex.Pattern;
 
 import static xyz.zcraft.seira.command.reply.ReplyFactory.at;
@@ -25,12 +28,19 @@ public final class AddPpCommandHandler {
     private final Resolver resolver;
     private final TargetHistory history;
     private final TargetResolver targetResolver;
+    private final ToLongFunction<String> uidResolver;
 
     public AddPpCommandHandler(AddPpApi api, Resolver resolver, TargetResolver targetResolver, TargetHistory history) {
+        this(api, resolver, targetResolver, history, OstellaApi::resolveUid);
+    }
+
+    AddPpCommandHandler(AddPpApi api, Resolver resolver, TargetResolver targetResolver, TargetHistory history,
+                        ToLongFunction<String> uidResolver) {
         this.api = api;
         this.resolver = resolver;
         this.targetResolver = targetResolver;
         this.history = history;
+        this.uidResolver = uidResolver;
     }
 
     public static String format(AddPpApi.Result result) {
@@ -38,13 +48,16 @@ public final class AddPpCommandHandler {
         text.append(String.format(Locale.ROOT, "玩家 `%s` 如果新增成绩：%.2fpp × %d", result.username(), result.scorePp(), result.count()));
         if (result.map() != null) {
             var map = result.map();
-            var hit = map.hits();
+            var attr = map.attr();
+            var state = attr.state();
             text.append("\n> ").append(escape(map.title())).append("\n> [").append(escape(map.difficulty())).append("]");
+            final DifficultyAttributes diff = attr.difficulty();
             text.append(String.format(Locale.ROOT, "\n> +%s · %.2f★ \n> %.4f%% · %dx/%dx\n300/100/50/Miss：%d/%d/%d/%d",
-                    map.mods().isEmpty() ? "NM" : map.mods(), map.stars(), hit.accuracy(), hit.combo(), map.maxCombo(),
-                    hit.great(), hit.ok(), hit.meh(), hit.misses()));
+                    attr.mods().isEmpty() ? "NM" : ModSettings.format(attr.mods()),
+                    diff.starRating(), attr.accuracy() * 100, state.maxCombo(), diff.maxCombo(),
+                    state.n300(), state.n100(), state.n50(), state.misses()));
             if (result.replaced())
-                text.append("\n> 同图已有 BP：取更高 PP 替换，不重复计入。");
+                text.append("\n> (替换同图已有BP)");
         } else {
             text.append("\n> (视为不同谱面的新成绩)");
         }
@@ -61,8 +74,8 @@ public final class AddPpCommandHandler {
                 if (result.rank() != null && result.rank() > 0)
                     text.append(" (+").append(result.rank() - next).append(")");
             } else if ("HIGH_PP".equals(projection.status())) {
-                text.append(projection.rank() == 1 ? "预计 #1" : "预计 #" + projection.rank() + " 或更靠前");
-            } else text.append("预计在 #").append(projection.rank()).append(" 之后");
+                text.append(projection.rank() == 1 ? "~#1" : "<#" + projection.rank());
+            } else text.append(">#").append(projection.rank());
         }
         if (result.positions() != null && !result.positions().isEmpty()) {
             int first = result.positions().getFirst(), last = result.positions().getLast();
@@ -123,9 +136,8 @@ public final class AddPpCommandHandler {
         if (!Double.isFinite(pp) || pp <= 0 || pp > 100_000_000 || count < 1 || count > 200)
             throw new IllegalArgumentException("单条 PP 必须为 0–100000000 之间的正数，条数为 1–200喵。");
         var query = new AddPpQuery(pp, count, null, List.of());
-        long uid = player == null ? resolver.resolveBoundUid(ctx.senderUserId())
-                : OstellaApi.resolveUid(resolver.player(player, ctx.senderUserId()));
-        if (uid <= 0) {
+        Long uid = resolveTargetUid(ctx, player);
+        if (uid == null || uid <= 0) {
             ctx.sendReply(at(ctx) + CommandUsage.NO_BIND);
             return;
         }
@@ -133,33 +145,38 @@ public final class AddPpCommandHandler {
         ctx.sendReply(at(ctx) + (player == null ? "" : "目标玩家：" + uid + "\n") + format(result));
     }
 
+    private Long resolveTargetUid(Context ctx, String player) {
+        if (player == null) {
+            return resolver.resolveBoundUid(ctx.senderUserId());
+        }
+        return uidResolver.applyAsLong(resolver.player(player, ctx.senderUserId()));
+    }
+
     private void handleMapPp(Context ctx) {
         String[] args = ctx.args();
 
-        long uid = resolver.requireBind(ctx);
+        String[] targetArgs = args[0].matches(MAP_TARGET)
+                ? new String[]{args[0]}
+                : new String[]{args[0], args[1]};
+        TargetInput target = TargetInput.readScoreTarget(targetArgs);
 
-        TargetInput target;
-        if (resolver.looksLikeMention(args[0]) || TargetInput.looksLikeScoreRef(args[0])) {
-            target = TargetInput.read(args);
-        } else {
-            target = TargetInput.memory();
+        int conditionStart = target.consumedArgs();
+        int conditionEnd = args.length;
+        String targetPlayer = target.player();
+        if (conditionStart < args.length && resolver.looksLikeMention(args[args.length - 1])) {
+            conditionEnd = args.length - 1;
+            targetPlayer = args[args.length - 1];
+        }
+
+        Long uid = resolveTargetUid(ctx, targetPlayer);
+        if (uid == null || uid <= 0) {
+            ctx.sendReply(at(ctx) + CommandUsage.NO_BIND);
+            return;
         }
 
         final TargetHistory.Ids ids = targetResolver.beatmap(ctx, target, history.get(ctx));
         final Long beatmapId = ids.beatmapId();
         if (beatmapId == null || beatmapId <= 0) throw new IllegalArgumentException("未找到谱面喵。");
-
-        int conditionStart = target.consumedArgs();
-        int conditionEnd;
-        if (resolver.looksLikeMention(ctx.argument(ctx.argumentCount() - 1))) {
-            conditionEnd = ctx.argumentCount() - 1;
-
-            final String player = resolver.player(ctx.argument(ctx.argumentCount() - 1), null);
-
-            uid = OstellaApi.resolveUid(player);
-        } else {
-            conditionEnd = ctx.argumentCount();
-        }
 
         history.remember(ctx, ids);
 

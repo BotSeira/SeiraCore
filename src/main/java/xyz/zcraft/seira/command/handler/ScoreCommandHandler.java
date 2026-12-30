@@ -5,9 +5,7 @@ import xyz.zcraft.osu.model.UserExtended;
 import xyz.zcraft.seira.api.ApiRequestException;
 import xyz.zcraft.seira.api.OstellaApi;
 import xyz.zcraft.seira.api.data.MissData;
-import xyz.zcraft.seira.api.data.Response;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
-import xyz.zcraft.seira.challenge.ChallengeService;
 import xyz.zcraft.seira.command.Context;
 import xyz.zcraft.seira.command.ResolutionException;
 import xyz.zcraft.seira.command.TargetHistory;
@@ -16,6 +14,7 @@ import xyz.zcraft.seira.command.parse.*;
 import xyz.zcraft.seira.command.reply.CommandUsage;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -34,17 +33,14 @@ public final class ScoreCommandHandler {
     private final TargetHistory history;
     private final TaskCoordinator taskCoordinator;
     private final ReplyFactory replyFactory;
-    private final ChallengeService challengeService;
 
     public ScoreCommandHandler(
             Resolver resolver,
             TargetResolver targets,
             TargetHistory history,
             TaskCoordinator taskCoordinator,
-            ReplyFactory replyFactory,
-            ChallengeService challengeService
+            ReplyFactory replyFactory
     ) {
-        this.challengeService = challengeService;
         this.resolver = resolver;
         this.targets = targets;
         this.history = history;
@@ -83,25 +79,18 @@ public final class ScoreCommandHandler {
         }
     }
 
-    @Deprecated
-    void collectChallengeScores(Context ctx, Response<?> response) {
-        if (!ctx.inGroup()) return;
-        var ids = new java.util.LinkedHashSet<Long>();
-        var values = new java.util.ArrayList<String>();
-        if (response.getScoreId() != null) values.add(response.getScoreId());
-        if (response.getScoreIds() != null) values.addAll(response.getScoreIds());
-        for (String value : values) {
-            try {
-                ids.add(Long.parseLong(value.trim()));
-            } catch (NumberFormatException ignored) {
-                // Ignore malformed optional response metadata.
-            }
+    public static long parseScoreId(String id) {
+        if (id.startsWith("loc")) {
+            id = "-" + id.substring(3);
         }
-        try {
-            challengeService.acceptQueriedScores(ctx.groupId(), ids);
-        } catch (RuntimeException e) {
-            LOG.warn("Failed to update group challenge from score query", e);
+        return Long.parseLong(id);
+    }
+
+    public static String formatScoreId(long id) {
+        if (id == Long.MIN_VALUE || id == 0) {
+            throw new IllegalArgumentException("Invalid score ID: " + id);
         }
+        return id < 0 ? "loc" + -id : String.valueOf(id);
     }
 
     public void handleBests(Context ctx) {
@@ -188,16 +177,38 @@ public final class ScoreCommandHandler {
         }
     }
 
+    public void handlePpCalculators(Context ctx) {
+        var calculators = OstellaApi.getPpCalculators();
+        if (calculators.isEmpty()) {
+            ctx.sendReply("当前没有可用的 PP 计算器喵");
+            return;
+        }
+        var table = new StringBuilder(at(ctx) + "当前可用的计算器版本：\n");
+        table.append("| ID | 名称 | 描述 | 日期 | 提交 |\n");
+        table.append("|----|----|----|----|----|\n");
+        for (var p : calculators) {
+            table.append("| #%d | %s | %s | %s | %s |\n".formatted(
+                    p.id(), p.name(), p.description(), p.date(), p.commit()));
+        }
+        ctx.sendReply(table.toString().trim());
+    }
+
     public void handleReworkedBests(Context ctx) {
-        final String ver = "pp-dev";
-        String player = resolver.player(ctx.argumentCount() == 0 ? null : ctx.argument(0), ctx.senderUserId());
+        String selector = PpVersion.trailingSelector(ctx.args());
+        int count = ctx.argumentCount() - (selector == null ? 0 : 1);
+        if (count > 1) {
+            ctx.sendReply(at(ctx) + "用法：/rework [目标] [版本] \n> 可用 /ppcalc 查询版本喵。");
+            return;
+        }
+        String player = resolver.player(count == 0 ? null : ctx.argument(0), ctx.senderUserId());
+        var version = PpVersion.resolve(selector, OstellaApi.getPpCalculators());
+        final int i = reworkBestWaiting.incrementAndGet();
         try (var _ = taskCoordinator.beginRequest(ctx, "Deranked Best")) {
-            final int i = reworkBestWaiting.incrementAndGet();
             long uid = OstellaApi.resolveUid(player);
             final UserExtended userRaw = OstellaApi.getUserRaw(uid);
             ctx.sendReply(at(ctx) + "正在计算玩家 `%s` 在 `%s` 下的 BP，请稍作等待喵。\n> 目前你在计算队列的第 `%d` 位~"
-                    .formatted(userRaw.getUsername(), ver, i));
-            var response = OstellaApi.getReworkedBestResponse(uid, ver);
+                    .formatted(userRaw.getUsername(), version.label(), i));
+            var response = OstellaApi.getReworkedBestResponse(uid, version.target(), version.base());
 
             ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
         } finally {
@@ -359,6 +370,61 @@ public final class ScoreCommandHandler {
 //            collectChallengeScores(ctx, response);
             history.remember(ctx, ids);
             ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.scoreMessage(ctx, response)));
+        } catch (ApiRequestException ex) {
+            if (target.kind() == TargetInput.Kind.ID && target.id().length() < 10) {
+                ctx.sendReply(at(ctx) + "成绩查询失败，请稍后重试喵。\n> Tip: 若要查找指定谱面上的成绩，请使用 /sm");
+            } else {
+                throw ex;
+            }
+        }
+    }
+
+    public void handleSingleReworkedScore(Context ctx) {
+        String usage = CommandUsage.RES;
+        String[] args = ctx.args();
+        String selector = PpVersion.trailingSelector(args);
+        if (selector != null) args = Arrays.copyOf(args, args.length - 1);
+        TargetInput target;
+        String userOverride = null;
+        int optionIndex;
+        boolean playerOnly = args.length > 0 && resolver.looksLikeMention(args[0])
+                && (args.length == 1 || args[1].startsWith("+"));
+        if (playerOnly || args.length == 0 || args[0].startsWith("+")) {
+            target = TargetInput.memory();
+        } else {
+            target = TargetInput.readScoreTarget(args);
+        }
+        optionIndex = target.consumedArgs();
+        if (optionIndex < args.length && !args[optionIndex].startsWith("+")) {
+            userOverride = resolver.player(args[optionIndex], ctx.senderUserId());
+            optionIndex++;
+        }
+        var remembered = history.get(ctx);
+        if ((target.kind() == TargetInput.Kind.MEMORY && remembered == null)
+                || args.length - optionIndex > 1
+                || (optionIndex < args.length && !args[optionIndex].startsWith("+"))) {
+            ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + usage));
+            return;
+        }
+        String option = optionIndex < args.length ? args[optionIndex] : null;
+        String mod = option == null ? null : option.substring(1);
+        List<String> filters = List.of();
+        if (mod != null) {
+            var parsed = ScoreFilterArguments.parse(new String[]{"mod~" + mod}, 0);
+            if (parsed.isError()) {
+                ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + parsed.errorMessage()));
+                return;
+            }
+            filters = parsed.filters();
+        }
+
+        var version = PpVersion.resolve(selector, OstellaApi.getPpCalculators());
+
+        try (var _ = taskCoordinator.beginRequest(ctx, "Score")) {
+            var ids = targets.score(ctx, target, remembered, userOverride, filters, mod);
+            var response = OstellaApi.getReworkedScoreResponse(ids.scoreId(), version.target(), version.base());
+            history.remember(ctx, ids);
+            ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
         } catch (ApiRequestException ex) {
             if (target.kind() == TargetInput.Kind.ID && target.id().length() < 10) {
                 ctx.sendReply(at(ctx) + "成绩查询失败，请稍后重试喵。\n> Tip: 若要查找指定谱面上的成绩，请使用 /sm");
@@ -592,20 +658,6 @@ public final class ScoreCommandHandler {
             history.remember(ctx, ids);
             ctx.sendReply(taskCoordinator.imageMessage(response, replyFactory.beatmapMessage(ctx, response)));
         }
-    }
-
-    public static long parseScoreId(String id) {
-        if (id.startsWith("loc")) {
-            id = "-" + id.substring(3);
-        }
-        return Long.parseLong(id);
-    }
-
-    public static String formatScoreId(long id) {
-        if (id == Long.MIN_VALUE || id == 0) {
-            throw new IllegalArgumentException("Invalid score ID: " + id);
-        }
-        return id < 0 ? "loc" + -id : String.valueOf(id);
     }
 
     public void handleRemoveScore(Context ctx) {

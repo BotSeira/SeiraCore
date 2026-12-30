@@ -7,8 +7,14 @@ import xyz.zcraft.seira.bot.data.SetMemberMuteState;
 import xyz.zcraft.seira.bot.data.msg.CardMessage;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
 import xyz.zcraft.seira.config.AgentConfig;
+import xyz.zcraft.seira.db.McRconStore;
 import xyz.zcraft.seira.db.UserDataStore;
+import xyz.zcraft.seira.util.RconClient;
 
+import javax.imageio.ImageIO;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.URI;
@@ -17,20 +23,49 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.*;
+import java.util.List;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 class JavaTools {
     private static final Gson GSON = new Gson();
 
-    static void register(ToolRegistry registry, AgentConfig config) {
-        registerImageTools(registry, config);
+    static void register(ToolRegistry registry, AgentConfig config, SkillRegistry skills,
+                         Supplier<ResponsesClient.ModelSelection> selection) {
+        registerSkillTools(registry, skills);
+        registerImageTools(registry, config, selection);
         registerGroupTools(registry);
         registerUserTools(registry);
         registerFileTools(registry);
         registerMessageCardTool(registry);
         registerBalanceTool(registry, config);
         registerImageReadTool(registry);
+        registerMinecraftTools(registry, config);
+    }
+
+    private static void registerSkillTools(ToolRegistry registry, SkillRegistry skills) {
+        registry.register(new ToolRegistry.Tool(
+                "read_skill",
+                "读取指定 Skill 的完整 SKILL.md 指令。",
+                ToolSchema.object()
+                        .property("name", ToolSchema.string().description("Skill 目录名"))
+                        .required("name").additionalProperties(false).toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (args, context) -> new JsonPrimitive(skills.read(args.get("name").getAsString(), "SKILL.md"))
+        ));
+        registry.register(new ToolRegistry.Tool(
+                "read_skill_file",
+                "读取指定 Skill 目录内的 UTF-8 文本文件。",
+                ToolSchema.object()
+                        .property("name", ToolSchema.string().description("Skill 目录名"))
+                        .property("path", ToolSchema.string().description("相对 Skill 目录的文件路径，如 references/format.md"))
+                        .required("name", "path").additionalProperties(false).toJson(),
+                Set.of(),
+                Duration.ofSeconds(5),
+                (args, context) -> new JsonPrimitive(skills.read(args.get("name").getAsString(), args.get("path").getAsString()))
+        ));
     }
 
     private static void registerMessageCardTool(ToolRegistry registry) {
@@ -416,137 +451,86 @@ class JavaTools {
         );
     }
 
-    private static void registerImageTools(ToolRegistry registry, AgentConfig config) {
+    private static void registerImageTools(ToolRegistry registry, AgentConfig config,
+                                           Supplier<ResponsesClient.ModelSelection> selection) {
+        var imageUrls = ToolSchema.array(ToolSchema.string()).minItems(1)
+                .description("按提示词顺序传入一张或多张图片的 HTTP(S) URL，可直接使用消息中 attachments 的 url。");
+        var imageUrl = ToolSchema.string().description("单张图片的 HTTP(S) URL，与 image_urls 二选一。");
         registry.register(new ToolRegistry.Tool(
                 "generate_image",
-                "根据提示词生成一张图片并发送到当前会话。",
+                "根据提示词（和参考图）生成一张图片并发送到当前会话。",
                 ToolSchema.object()
                         .property("prompt", ToolSchema.string().description("要生成的图片的详细描述"))
+                        .property("image_urls", imageUrls)
+                        .property("image_url", imageUrl)
                         .required("prompt")
                         .additionalProperties(false)
                         .toJson(),
                 Set.of(),
                 Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
-                (args, context) -> {
-                    if (config.models().image() == null) {
-                        return GSON.toJsonTree(Map.of("error", "Image model is not configured"));
-                    }
-
-                    String prompt = args.get("prompt").getAsString();
-                    if (prompt.isBlank()) throw new IllegalArgumentException("Prompt is required");
-                    String model = config.models().image();
-                    if (model.isBlank()) {
-                        throw new IllegalStateException("Image model is not configured");
-                    }
-                    JsonObject body = new JsonObject();
-                    body.addProperty("model", model);
-                    body.addProperty("prompt", prompt);
-                    body.addProperty("n", 1);
-                    Duration timeout = Duration.ofSeconds(config.timeoutSeconds());
-                    ProxySelector proxy = config.proxy().enabled()
-                            ? ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port()))
-                            : ProxySelector.getDefault();
-                    URI endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/images/generations");
-                    HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(timeout)
-                            .header("Authorization", "Bearer " + config.apiKey())
-                            .header("Content-Type", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-                    try (HttpClient client = HttpClient.newBuilder().connectTimeout(timeout).proxy(proxy).build()) {
-                        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-                        if (response.statusCode() / 100 != 2) {
-                            throw new IllegalStateException("Image generation HTTP status " + response.statusCode());
-                        }
-                        JsonArray data = JsonParser.parseString(response.body()).getAsJsonObject().getAsJsonArray("data");
-                        if (data == null || data.isEmpty()) {
-                            throw new IllegalStateException("Image generation returned no image");
-                        }
-                        JsonObject image = data.get(0).getAsJsonObject();
-                        PendingMessage message;
-                        if (image.has("b64_json") && !image.get("b64_json").isJsonNull()
-                                && !image.get("b64_json").getAsString().isBlank()) {
-                            message = PendingMessage.ofImageBase64(image.get("b64_json").getAsString());
-                        } else if (image.has("url") && !image.get("url").isJsonNull()
-                                && !image.get("url").getAsString().isBlank()) {
-                            message = PendingMessage.ofFileUrl(image.get("url").getAsString());
-                            message.setFileType(PendingMessage.FILE_TYPE_IMAGE);
-                        } else {
-                            throw new IllegalStateException("Image generation returned no image data or URL");
-                        }
-                        context.notice().accept(message);
-                        return GSON.toJsonTree(Map.of("sent", true));
-                    }
-                })
+                (args, context) -> ImageTool.execute(config, selection.get(), false, args, context,
+                        bytes -> registry.getCosService().upload(bytes, PendingMessage.FileType.IMAGE)))
         );
 
         registry.register(new ToolRegistry.Tool(
                 "edit_image",
-                "根据提示词修改指定 URL 的图片并发送到当前会话。",
+                "根据提示词编辑图片并发送到当前会话。必须用 image_urls 或 image_url 提供至少一张图片，第一张为待编辑图片，其余为参考图。",
                 ToolSchema.object()
                         .property("prompt", ToolSchema.string().description("图片修改要求"))
-                        .property("image_url", ToolSchema.string().description("待修改图片的 HTTP(S) URL"))
-                        .required("prompt", "image_url")
+                        .property("image_urls", imageUrls)
+                        .property("image_url", imageUrl)
+                        .required("prompt")
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
+                (args, context) -> ImageTool.execute(config, selection.get(), true, args, context,
+                        bytes -> registry.getCosService().upload(bytes, PendingMessage.FileType.IMAGE)))
+        );
+
+        registry.register(new ToolRegistry.Tool(
+                "image_convert",
+                "将指定URL的图片转换为特定格式。",
+                ToolSchema.object()
+                        .property("format_name", ToolSchema.string().description("目标格式，png/jpeg/webp"))
+                        .property("image_url", ToolSchema.string().description("要修改的图片的URL"))
+                        .required("format_name", "image_url")
                         .additionalProperties(false)
                         .toJson(),
                 Set.of(),
                 Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
                 (args, context) -> {
-                    if (config.models().edit() == null) {
-                        return GSON.toJsonTree(Map.of("error", "Image edit model is not configured"));
+                    var url = args.get("image_url").getAsString();
+                    var formatName = args.get("format_name").getAsString().toLowerCase(Locale.ROOT);
+                    if ("jpg".equals(formatName)) {
+                        formatName = "jpeg";
                     }
 
-                    String prompt = args.get("prompt").getAsString();
-                    if (prompt.isBlank()) throw new IllegalArgumentException("Prompt is required");
-                    String model = config.models().edit();
-                    if (model.isBlank()) {
-                        throw new IllegalStateException("Image edit model is not configured");
+                    BufferedImage src;
+                    try (var in = (URI.create(url).toURL().openStream())) {
+                        src = ImageIO.read(in);
                     }
-                    JsonObject body = new JsonObject();
-                    body.addProperty("model", model);
-                    body.addProperty("prompt", prompt);
-                    body.addProperty("n", 1);
-                    String imageUrl = args.get("image_url").getAsString();
-                    URI imageUri = URI.create(imageUrl);
-                    if (!"http".equalsIgnoreCase(imageUri.getScheme()) && !"https".equalsIgnoreCase(imageUri.getScheme())) {
-                        throw new IllegalArgumentException("Image URL must use HTTP(S)");
+                    if (src == null) {
+                        return GSON.toJsonTree(Map.of("success", false, "error", "无法解码源图片"));
                     }
-                    JsonObject inputImage = new JsonObject();
-                    inputImage.addProperty("image_url", imageUrl);
-                    JsonArray images = new JsonArray();
-                    images.add(inputImage);
-                    body.add("images", images);
-                    Duration timeout = Duration.ofSeconds(config.timeoutSeconds());
-                    ProxySelector proxy = config.proxy().enabled()
-                            ? ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port()))
-                            : ProxySelector.getDefault();
-                    URI endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/images/edits");
-                    HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(timeout)
-                            .header("Authorization", "Bearer " + config.apiKey())
-                            .header("Content-Type", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-                    try (HttpClient client = HttpClient.newBuilder().connectTimeout(timeout).proxy(proxy).build()) {
-                        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-                        if (response.statusCode() / 100 != 2) {
-                            throw new IllegalStateException("Image edit HTTP status " + response.statusCode());
-                        }
-                        JsonArray data = JsonParser.parseString(response.body()).getAsJsonObject().getAsJsonArray("data");
-                        if (data == null || data.isEmpty()) {
-                            throw new IllegalStateException("Image edit returned no image");
-                        }
-                        JsonObject image = data.get(0).getAsJsonObject();
-                        PendingMessage message;
-                        if (image.has("b64_json") && !image.get("b64_json").isJsonNull()
-                                && !image.get("b64_json").getAsString().isBlank()) {
-                            message = PendingMessage.ofImageBase64(image.get("b64_json").getAsString());
-                        } else if (image.has("url") && !image.get("url").isJsonNull()
-                                && !image.get("url").getAsString().isBlank()) {
-                            message = PendingMessage.ofFileUrl(image.get("url").getAsString());
-                            message.setFileType(PendingMessage.FILE_TYPE_IMAGE);
-                        } else {
-                            throw new IllegalStateException("Image edit returned no image data or URL");
-                        }
-                        context.notice().accept(message);
-                        return GSON.toJsonTree(Map.of("sent", true));
+
+                    BufferedImage target = src;
+                    if ("jpeg".equals(formatName) && src.getColorModel().hasAlpha()) {
+                        target = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
+                        var g = target.createGraphics();
+                        g.setColor(Color.WHITE);
+                        g.fillRect(0, 0, src.getWidth(), src.getHeight());
+                        g.drawImage(src, 0, 0, null);
+                        g.dispose();
                     }
+
+                    var out = new ByteArrayOutputStream();
+                    if (!ImageIO.write(target, formatName, out)) {
+                        return GSON.toJsonTree(Map.of("success", false, "error", "不支持的目标格式: " + formatName));
+                    }
+
+                    var uploadedImage = registry.getCosService().uploadImage(out.toByteArray());
+                    return GSON.toJsonTree(Map.of("success", true, "result", uploadedImage));
                 })
         );
     }
@@ -604,6 +588,48 @@ class JavaTools {
                         ));
                     }
                 })
+        );
+    }
+
+    private static void registerMinecraftTools(ToolRegistry registry, AgentConfig config) {
+        registry.register(new ToolRegistry.Tool(
+                        "rcon_minecraft_server",
+                        "使用当前群组绑定的 Minecraft 服务器 RCON 远程执行控制台指令。",
+                        ToolSchema.object()
+                                .property("command", ToolSchema.string().description("要执行的指令"))
+                                .additionalProperties(false)
+                                .required("command").toJson(),
+                        Set.of(),
+                        Duration.ofSeconds(config.timeoutSeconds()).plusSeconds(5),
+                        (data, context) -> {
+                            String groupId = context.conversationId();
+                            if (groupId == null || groupId.isBlank()) {
+                                throw new IllegalArgumentException("Group context is required");
+                            }
+
+                            final String cmd = data.get("command").getAsString();
+
+                            final McRconStore.GroupRconConfig rcon = McRconStore.getGroupBoundServer(groupId);
+
+                            if (rcon == null) {
+                                return GSON.toJsonTree(Map.of("error", "Group not bound"));
+                            }
+
+                            if (!rcon.allowAi()) {
+                                return GSON.toJsonTree(Map.of("error", "Group rcon configuration does not allow agent to operate"));
+                            }
+
+                            try (RconClient client = new RconClient(rcon.serverHost(), rcon.serverPort())) {
+                                if (!client.authenticate(rcon.rconSecret())) {
+                                    throw new IllegalStateException("Rcon authentication failed");
+                                }
+                                final String result = client.execute(cmd);
+                                return GSON.toJsonTree(Map.of("command", cmd, "result", result));
+                            } catch (Exception e) {
+                                return GSON.toJsonTree(Map.of("error", "Command execution failed: " + e.getMessage()));
+                            }
+                        }
+                )
         );
     }
 }

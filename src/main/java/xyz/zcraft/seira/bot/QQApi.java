@@ -5,6 +5,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import xyz.zcraft.seira.bot.data.*;
 import xyz.zcraft.seira.bot.data.msg.Message;
+import xyz.zcraft.seira.bot.data.msg.PendingMessage;
 import xyz.zcraft.seira.bot.data.msg.SentMessage;
 import xyz.zcraft.seira.interaction.data.InteractionResponse;
 import xyz.zcraft.seira.services.CosService;
@@ -28,9 +29,6 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 
-import static xyz.zcraft.seira.bot.data.msg.PendingMessage.FILE_TYPE_FILE;
-import static xyz.zcraft.seira.bot.data.msg.PendingMessage.FILE_TYPE_VIDEO;
-
 public class QQApi {
     private static final String ENDPOINT = "https://api.sgroup.qq.com";
     private static final HttpClient CLIENT = HttpClient.newBuilder()
@@ -53,7 +51,11 @@ public class QQApi {
                     .GET()
                     .build();
 
-            return JsonParser.parseString(CLIENT.send(request, HttpResponse.BodyHandlers.ofString()).body())
+            HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw new RuntimeException("Failed to get WSS endpoint! Status code: " + response.statusCode() + " body=" + response.body());
+            }
+            return JsonParser.parseString(response.body())
                     .getAsJsonObject()
                     .get("url")
                     .getAsString();
@@ -73,7 +75,11 @@ public class QQApi {
                 .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
                 .build();
 
-        final JsonElement jsonElement = JsonParser.parseString(CLIENT.send(request, HttpResponse.BodyHandlers.ofString()).body());
+        HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new RuntimeException("Failed to get access token! Status code: " + response.statusCode() + " body=" + response.body());
+        }
+        final JsonElement jsonElement = JsonParser.parseString(response.body());
 
         return new AccessToken(
                 jsonElement.getAsJsonObject().get("access_token").getAsString(),
@@ -141,10 +147,10 @@ public class QQApi {
         return asJsonObject.toString();
     }
 
-    public static FileInfo uploadPrivateMedia(AccessToken accessToken, String openId, int fileType, String url) {
+    public static FileInfo uploadPrivateMedia(AccessToken accessToken, String openId, PendingMessage.FileType fileType, String url) {
         try {
             JsonObject payload = new JsonObject();
-            payload.addProperty("file_type", fileType);
+            payload.addProperty("file_type", fileType.getValue());
             payload.addProperty("url", url);
             payload.addProperty("srv_send_msg", false);
 
@@ -162,10 +168,10 @@ public class QQApi {
         }
     }
 
-    public static FileInfo uploadGroupMedia(AccessToken accessToken, String openId, int fileType, String url) {
+    public static FileInfo uploadGroupMedia(AccessToken accessToken, String openId, PendingMessage.FileType fileType, String url) {
         try {
             JsonObject payload = new JsonObject();
-            payload.addProperty("file_type", fileType);
+            payload.addProperty("file_type", fileType.getValue());
             payload.addProperty("url", url);
             payload.addProperty("srv_send_msg", false);
 
@@ -214,10 +220,13 @@ public class QQApi {
             if (fileName == null)
                 fileName = CosService.filenameFromUrl(sourceUrl);
             MediaDigests digests = calculateDigests(filePath);
-            int fileType = (fileName.endsWith(".mp4") ? FILE_TYPE_VIDEO : FILE_TYPE_FILE);
+            int fileType = (fileName.toLowerCase(Locale.ROOT).endsWith(".mp4")
+                    ? PendingMessage.FileType.VIDEO.getValue()
+                    : PendingMessage.FileType.FILE.getValue()
+            );
             UploadPrepare prepare = prepareUpload(accessToken, targetType, openId, fileName, fileSize, fileType, digests);
             uploadParts(accessToken, targetType, openId, filePath, prepare);
-            return completeUpload(accessToken, targetType, openId, fileName, prepare.uploadId());
+            return completeUpload(accessToken, targetType, openId, fileName, fileType, prepare.uploadId());
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -432,10 +441,10 @@ public class QQApi {
     }
 
     private static FileInfo completeUpload(AccessToken accessToken, String targetType, String openId,
-                                           String fileName, String uploadId)
+                                           String fileName, int fileType, String uploadId)
             throws IOException, InterruptedException {
         JsonObject payload = new JsonObject();
-        payload.addProperty("file_type", 2);
+        payload.addProperty("file_type", fileType);
         payload.addProperty("srv_send_msg", false);
         payload.addProperty("file_name", fileName);
         payload.addProperty("upload_id", uploadId);
@@ -482,10 +491,10 @@ public class QQApi {
         return name.replaceAll("[^a-zA-Z0-9._-]", "_");
     }
 
-    public static FileInfo uploadPrivateMediaBase64(AccessToken accessToken, String openId, int fileType, String base64) {
+    public static FileInfo uploadPrivateMediaBase64(AccessToken accessToken, String openId, PendingMessage.FileType fileType, String base64) {
         try {
             JsonObject payload = new JsonObject();
-            payload.addProperty("file_type", fileType);
+            payload.addProperty("file_type", fileType.getValue());
             payload.addProperty("file_data", base64);
             payload.addProperty("srv_send_msg", false);
 
@@ -501,10 +510,10 @@ public class QQApi {
         }
     }
 
-    public static FileInfo uploadGroupMediaBase64(AccessToken accessToken, String openId, int fileType, String base64) {
+    public static FileInfo uploadGroupMediaBase64(AccessToken accessToken, String openId, PendingMessage.FileType fileType, String base64) {
         try {
             JsonObject payload = new JsonObject();
-            payload.addProperty("file_type", fileType);
+            payload.addProperty("file_type", fileType.getValue());
             payload.addProperty("file_data", base64);
             payload.addProperty("srv_send_msg", false);
 
@@ -573,6 +582,9 @@ public class QQApi {
                     .build();
 
             final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw new RuntimeException("Failed to list panels! Status code: " + response.statusCode() + " body=" + response.body());
+            }
             final JsonObject rootObj = JsonParser.parseString(response.body()).getAsJsonObject();
 
             final JsonArray recordsArr = rootObj.getAsJsonArray("records");

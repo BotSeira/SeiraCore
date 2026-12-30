@@ -132,9 +132,9 @@ public class DebugRoutes {
 
         FileInfo fileInfo;
         if (ctx.groupId() != null && !ctx.groupId().isBlank()) {
-            fileInfo = messageSender.uploadGroupMedia(ctx.groupId(), Integer.parseInt(typeStr), urlStr, "true".equals(cosStr));
+            fileInfo = messageSender.uploadGroupMedia(ctx.groupId(), PendingMessage.FileType.valueOf(typeStr), urlStr, "true".equals(cosStr));
         } else {
-            fileInfo = messageSender.uploadPrivateMedia(ctx.senderUserId(), Integer.parseInt(typeStr), urlStr, "true".equals(cosStr));
+            fileInfo = messageSender.uploadPrivateMedia(ctx.senderUserId(), PendingMessage.FileType.valueOf(typeStr), urlStr, "true".equals(cosStr));
         }
 
         ctx.sendReply(PendingMessage.ofString(fileInfo != null ? "上传成功，fileId: " + fileInfo : "上传失败，请检查日志获取详情"));

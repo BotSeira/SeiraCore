@@ -17,7 +17,6 @@ import xyz.zcraft.seira.bot.data.GroupBotState;
 import xyz.zcraft.seira.bot.data.MsgElem;
 import xyz.zcraft.seira.bot.data.QQUser;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
-import xyz.zcraft.seira.challenge.ChallengeService;
 import xyz.zcraft.seira.command.*;
 import xyz.zcraft.seira.command.handler.*;
 import xyz.zcraft.seira.command.parse.CommandParser;
@@ -27,7 +26,6 @@ import xyz.zcraft.seira.command.reply.ReplyFactory;
 import xyz.zcraft.seira.config.AppConfig;
 import xyz.zcraft.seira.data.UploadedImage;
 import xyz.zcraft.seira.db.UserDataStore;
-import xyz.zcraft.seira.discord.DiscordBridgeService;
 import xyz.zcraft.seira.rankguess.RankGuessGameService;
 import xyz.zcraft.seira.services.AiPermission;
 import xyz.zcraft.seira.services.BindService;
@@ -75,8 +73,8 @@ public class Router {
 
     public Router(
             MessageSender messageSender, Supplier<AppConfig> configSupplier, AdminRegistry admins,
-            WebServer webServer, ScoreWatchService watchService, ChallengeService challengeService, MPWatchService mpWatchService,
-            DiscordBridgeService discordBridgeService, RankGuessGameService rankGuessGameService, Executor commandExecutor,
+            WebServer webServer, ScoreWatchService watchService, MPWatchService mpWatchService,
+            RankGuessGameService rankGuessGameService, Executor commandExecutor,
             Runnable commandMetric, Function<byte[], UploadedImage> imageUploader, Supplier<QQUser> selfSupplier,
             AgentChatHandler agentHandler, InteractionHandler interactionHandler,
             BindService bindService, McMessageService mcMessageService, Function<String, GroupBotState> botStateGetter
@@ -86,14 +84,16 @@ public class Router {
         this.messageSender = messageSender;
         this.configSupplier = java.util.Objects.requireNonNull(configSupplier);
         this.commandExecutor = commandExecutor;
-        this.reportExecutor = Executors.newSingleThreadScheduledExecutor();
+        this.reportExecutor = Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().daemon().name("seira-exception-reporter").factory()
+        );
         this.commandMetric = java.util.Objects.requireNonNull(commandMetric);
         this.selfSupplier = selfSupplier;
         this.interactionHandler = interactionHandler;
         this.mcMessageService = mcMessageService;
         this.aiChatHandler = agentHandler;
         this.authHelper = new OsuAuthHelper(startupConfig.binding());
-        this.taskCoordinator = new TaskCoordinator(messageSender, replayResults, discordBridgeService, this::reportException);
+        this.taskCoordinator = new TaskCoordinator(messageSender, replayResults, this::reportException);
         ReplyFactory replyFactory = new ReplyFactory(configSupplier, interactionHandler);
         Resolver resolver = new Resolver();
         TargetResolver targetResolver = new TargetResolver(resolver, this::getAccessTokenFor);
@@ -103,7 +103,7 @@ public class Router {
 
         BindingCommandHandler bindingCommands = new BindingCommandHandler(startupConfig, replyFactory, bindService);
         ScoreCommandHandler scoreCommands = new ScoreCommandHandler(
-                resolver, targetResolver, history, taskCoordinator, replyFactory, challengeService
+                resolver, targetResolver, history, taskCoordinator, replyFactory
         );
         BeatmapCommandHandler beatmapCommands = new BeatmapCommandHandler(
                 resolver, targetResolver, history, taskCoordinator, replyFactory, videoRenderRecord, this::getAccessTokenFor
@@ -137,10 +137,8 @@ public class Router {
         );
 
         MPWatchCommandHandler multiplayerRoomWatchCommands = new MPWatchCommandHandler(
-                taskCoordinator, resolver, mpWatchService
+                taskCoordinator, resolver, mpWatchService, authHelper::updateTokenAndGet
         );
-
-        DcsCommandHandler dcsCommands = new DcsCommandHandler(discordBridgeService);
 
         RankGuessCommandHandler rankGuessCommands = new RankGuessCommandHandler(
                 taskCoordinator, replyFactory, rankGuessGameService, resolver, admins::isAdmin, this::getAvatar, imageUploader, rankPpService
@@ -167,7 +165,7 @@ public class Router {
         this.commandRegistry = createCommandRegistry(
                 bindingCommands, scoreCommands, beatmapCommands, socialCommands,
                 replayCommands, generalCommands, watchCommands, specificScoreWatchCommands,
-                multiplayerRoomWatchCommands, dcsCommands, rankGuessCommands, aiChatHandler,
+                multiplayerRoomWatchCommands, rankGuessCommands, aiChatHandler,
                 whatIfCommands, addPpCommands, ncmHandler, minecraftCommands,
                 gachaCommands
         );
@@ -192,7 +190,7 @@ public class Router {
             BeatmapCommandHandler beatmapCommands, SocialCommandHandler socialCommands,
             ReplayCommandHandler replayCommands, GeneralCommandHandler generalCommands,
             WatchCommandHandler watchCommands, SpecificScoreWatchCommandHandler specificScoreWatchCommands,
-            MPWatchCommandHandler multiplayerRoomWatchCommands, DcsCommandHandler dcsCommands,
+            MPWatchCommandHandler multiplayerRoomWatchCommands,
             RankGuessCommandHandler rankGuessCommands, AgentChatHandler aiChatHandler, WhatIfCommandHandler whatIfCommands,
             AddPpCommandHandler addPpCommands, NcmHandler ncmHandler,
             MinecraftCommandHandler minecraftCommands, GachaCommandHandler gachaCommands
@@ -204,6 +202,7 @@ public class Router {
                 .register(scoreCommands::handleRandomBest, "rbp")
                 .register(scoreCommands::handleBests, "bp", "bs")
                 .register(scoreCommands::handleDerankedBests, "bd", "debp")
+                .register(scoreCommands::handlePpCalculators, "ppcalc")
                 .register(scoreCommands::handleReworkedBests, "rework")
                 .register(beatmapCommands::handleDaily, "daily")
                 .register(socialCommands::handleMultiplayer, "mp")
@@ -225,6 +224,7 @@ public class Router {
                 .register(socialCommands::handleFclear, "fclear")
                 .register(beatmapCommands::handleDownloadSet, "dl")
                 .register(scoreCommands::handleSingleScore, "s")
+                .register(scoreCommands::handleSingleReworkedScore, "res")
                 .register(scoreCommands::handleRemoveScore, "del")
                 .register(scoreCommands::handleBeatmapScores, "ss")
                 .register(scoreCommands::handleBeatmapScore, "sm")
@@ -234,12 +234,14 @@ public class Router {
                 .register(scoreCommands::handleReplayClip, "rep")
                 .register(replayCommands::handleReplayRender, "r")
                 .register(replayCommands::handleReplaySkins, "rskin")
+                .register(replayCommands::handleReplayConfig, "rconfig")
                 .register(replayCommands::handleShowcaseRender, "rsc")
                 .register(beatmapCommands::handleBeatmapset, "ms")
                 .register(beatmapCommands::handleSearchSet, "sms")
                 .register(socialCommands::handleLeaderboard, "lb")
                 .register(generalCommands::handleStat, "stat")
                 .register(generalCommands::handleUserInfo, "u")
+                .register(generalCommands::handleUserEtx, "etx")
                 .register(generalCommands::handleUserStat, "ux")
                 .register(generalCommands::handleUserAvatar, "o")
                 .register(generalCommands::handleLuck, "luck")
@@ -264,6 +266,8 @@ public class Router {
                 .register(generalCommands::handleNotice, "notice")
                 .register(aiChatHandler::handleAi, "ai")
                 .register(minecraftCommands::handleMc, "mc")
+                .register(minecraftCommands::handleMcRcon, "mcrcon")
+                .register(minecraftCommands::handleMcExec, "mcexec")
                 .register(minecraftCommands::handleMcBind, "mcbind")
                 .register(generalCommands::handleBurningText, "burning", "burn", "🔥")
                 .register(generalCommands::handleRemoveMember, "rm")
@@ -294,9 +298,9 @@ public class Router {
                         ```
                         %s
                         """.formatted(ctx.senderUserId() + "@" + ctx.groupId(), ctx.rawContent(), stackTrace, detail).trim();
-                if (s.startsWith("GROUP:")) {
+                if (s.regionMatches(true, 0, "GROUP:", 0, "GROUP:".length())) {
                     messageSender.sendGroupMarkdown(s.substring("GROUP:".length()), message);
-                } else if (s.startsWith("PRIVATE:")) {
+                } else if (s.regionMatches(true, 0, "PRIVATE:", 0, "PRIVATE:".length())) {
                     messageSender.sendPrivateMarkdown(s.substring("PRIVATE:".length()), message);
                 } else {
                     LOG.warn("Unknown exception report destination {}", s);
@@ -386,7 +390,7 @@ public class Router {
             }
 
             CommandParser.ParseResult parseResult = commandParser.parse(
-                    rawContent, userId, groupId, messageId, nickname, groupNickname, memberRole
+                    rawContent, userId, groupId, messageId, nickname, groupNickname, memberRole, nicks
             );
 
             if (parseResult.status() == CommandParser.ParseResult.Status.IGNORED) {
@@ -407,7 +411,9 @@ public class Router {
 
                 if (beingAt && activatedAi) {
                     if (!AiPermission.doUseLegacy()) {
-                        aiChatHandler.handleChat(parseResult.context().withReplies(replies), msgToRecord, attachments, msgElems);
+                        aiChatHandler.handleChat(parseResult.context()
+                                .withRecorder(s -> mcMessageService.tryForwardMessage(groupId, "Seira", s, nicks))
+                                .withReplies(replies), msgToRecord, attachments, msgElems);
                     } else {
                         legacyAiChatHandler.handleChat(
                                 parseResult.context()
@@ -432,7 +438,16 @@ public class Router {
                 return;
             }
 
-            Context context = parseResult.context().withReplies(replies);
+            Context command = parseResult.context().withReplies(replies);
+            Context context = group && activatedAi
+                    ? command.withRecorder(content -> {
+                try {
+                    aiChatHandler.recordCommandResult(groupId, command.command(), content);
+                } catch (RuntimeException e) {
+                    LOG.warn("Failed to record command reply for {}", messageId, e);
+                }
+            })
+                    : command;
 
             commandExecutor.execute(() -> {
                 try {

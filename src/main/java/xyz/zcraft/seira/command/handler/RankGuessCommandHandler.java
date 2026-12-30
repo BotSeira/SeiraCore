@@ -41,7 +41,9 @@ public final class RankGuessCommandHandler {
     static final Pattern RANGE_PATTERN = Pattern.compile("^(\\d+)-(\\d+)$");
     static final int MAX_LEADERBOARD_RANGE = 50;
     private static final Pattern RANK_PATTERN = Pattern.compile("^#?(\\d+(?:\\.\\d+)?)[wk]?$");
-    private static final ScheduledExecutorService SCHEDULER = Executors.newSingleThreadScheduledExecutor();
+    private static final ScheduledExecutorService SCHEDULER = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon().name("rank-guess-warning").factory()
+    );
     private final TaskCoordinator taskCoordinator;
     private final ReplyFactory replyFactory;
     private final RankGuessGameService games;
@@ -89,8 +91,8 @@ public final class RankGuessCommandHandler {
 
             double result = multiplier * base;
 
-            if (!Double.isFinite(result)) {
-                throw new ArithmeticException("double overflow");
+            if (!Double.isFinite(result) || result <= 0) {
+                return null;
             }
 
             return (long) result;
@@ -278,7 +280,13 @@ public final class RankGuessCommandHandler {
             long uid = OstellaApi.resolveUid(player);
             rank = OstellaApi.getUserRank(uid);
         } else if (argument.matches("^(\\d+)pp$")) {
-            long pp = Long.parseLong(argument.replaceAll("^(\\d+)pp$", "$1"));
+            long pp;
+            try {
+                pp = Long.parseLong(argument.replaceAll("^(\\d+)pp$", "$1"));
+            } catch (NumberFormatException _) {
+                usage(ctx);
+                return;
+            }
             final WhatIfApi.Result estimate = whatIfApi.estimate(new WhatIfQuery(true, pp, 0));
             rank = (long) estimate.rank();
         } else {
@@ -376,7 +384,7 @@ public final class RankGuessCommandHandler {
 
             Long groupGameCount = RankGuessRecordStore.getGroupGameCount(ctx.groupId(), null);
             Long pickedTimes = RankGuessRecordStore.getPickedTimes(boundUid, ctx.groupId());
-            Long gameStarted = RankGuessRecordStore.getGamesStarted(boundUid, ctx.groupId());
+            Long gameStarted = RankGuessRecordStore.getGamesStarted(effectiveTarget, ctx.groupId());
             RankGuessRecordStore.RankGuessed rankGuessed = RankGuessRecordStore.getAverageRankGuessed(boundUid, ctx.groupId());
 
             ctx.sendReply(replyFactory.rankGuessStatisticsMessage(
@@ -449,7 +457,7 @@ public final class RankGuessCommandHandler {
 
         boolean activated = false;
 
-        final String skin = UserSettingStore.getSetting(ctx.senderUserId(), UserSettingStore.UserSetting.REPLAY_SKIN);
+        final var renderConfig = UserSettingStore.replayConfig(ctx.senderUserId());
 
         try (var _ = taskCoordinator.beginRequest(ctx, "Rank Guess Render", false)) {
             final PendingMessage message = PendingMessage.ofMarkdownRaw(at(ctx) + RandomReply.loading());
@@ -490,7 +498,7 @@ public final class RankGuessCommandHandler {
             ctx.sendReply(PendingMessage.ofMarkdownRaw(content));
 
             var renderTask = OstellaApi.createObscuredReplayRenderTask(
-                    round.scoreId(), taskCoordinator.createVideoUploadRequest(ctx), skin
+                    round.scoreId(), taskCoordinator.createVideoUploadRequest(ctx), renderConfig
             );
 
             var warning = SCHEDULER.schedule(
@@ -598,14 +606,15 @@ public final class RankGuessCommandHandler {
                     return;
                 }
 
-                boolean hasOutstandingGuess = game.getGuesses()
+                var guessesSnapshot = games.getGuessesSnapshot(ctx.groupId());
+                boolean hasOutstandingGuess = guessesSnapshot
                         .values()
                         .stream()
                         .anyMatch(guess ->
                                 RankGuessGameService.isOutstandingGuess(
                                         guess.rank(),
                                         game.getRound().actualRank(),
-                                        game.getGuesses().size(),
+                                        guessesSnapshot.size(),
                                         game.getRevealedHints().size(),
                                         hints.size()
                                 )

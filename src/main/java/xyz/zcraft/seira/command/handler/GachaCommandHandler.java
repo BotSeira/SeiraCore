@@ -42,7 +42,7 @@ public class GachaCommandHandler {
     private static final Logger LOG = LogManager.getLogger(GachaCommandHandler.class);
     private static final Map<String, Set<String>> ITEM_ALASES = Map.of(
             "fuel", Set.of("燃料"),
-            "mod_fragment", Set.of("Mod碎片", "模组碎片"),
+            "mod_fragment", Set.of("mod碎片", "模组碎片"),
             "banner_key", Set.of("卡池钥匙"),
             "replay_1", Set.of("铜回放"),
             "replay_2", Set.of("银回放"),
@@ -223,7 +223,7 @@ public class GachaCommandHandler {
             username = resolver.player(ctx.argument(0), null);
         }
 
-        try (var is = URI.create("https://osugacha.net/api/embed/image/badge/%s.png".formatted(URLEncoder.encode(username, StandardCharsets.UTF_8)))
+        try (var is = URI.create("https://osugacha.net/api/embed/image/badge/%s.png".formatted(URLEncoder.encode(username, StandardCharsets.UTF_8).replace("+", "%20")))
                 .toURL()
                 .openStream()) {
             final byte[] bytes = is.readAllBytes();

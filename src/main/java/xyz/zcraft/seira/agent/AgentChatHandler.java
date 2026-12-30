@@ -1,5 +1,6 @@
 package xyz.zcraft.seira.agent;
 
+import org.jetbrains.annotations.NotNull;
 import xyz.zcraft.seira.bot.data.Attachment;
 import xyz.zcraft.seira.bot.data.FileUploader;
 import xyz.zcraft.seira.bot.data.GroupBotState;
@@ -8,8 +9,10 @@ import xyz.zcraft.seira.bot.data.msg.PendingMessage;
 import xyz.zcraft.seira.command.Context;
 import xyz.zcraft.seira.config.AgentConfig;
 import xyz.zcraft.seira.config.AsteroidConfig;
+import xyz.zcraft.seira.config.ConfigLoader;
 import xyz.zcraft.seira.config.OstellaConfig;
 import xyz.zcraft.seira.services.AiPermission;
+import xyz.zcraft.seira.services.CosService;
 import xyz.zcraft.seira.util.ResourceUtil;
 import xyz.zcraft.seira.util.TokenManager;
 
@@ -30,36 +33,40 @@ public final class AgentChatHandler implements AutoCloseable {
     private final Predicate<String> administrator;
     private final AgentConfig settings;
     private final ToolRegistry tools;
+    private final SkillRegistry skills = new SkillRegistry(Path.of("data", "agent-skills"));
+    private final ResponsesClient client;
     private final AgentEngine engine;
     private final Function<String, GroupBotState> botStateGetter;
-    private final Set<String> consented = new HashSet<>();
+    private final Set<String> consented = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile String prompt;
 
     public AgentChatHandler(
             Predicate<String> administrator, AgentConfig conf, Function<String, String> osuToken,
             OstellaConfig ostella, AsteroidConfig asteroid, Function<String, GroupBotState> botStateGetter,
             FileUploader groupFileUploader,
-            TokenManager tokenManager, Function<String, String> avatarProvider) {
+            TokenManager tokenManager, Function<String, String> avatarProvider, CosService cosService) {
         this.administrator = administrator;
-        tools = new ToolRegistry(administrator, this::enabled, tokenManager, groupFileUploader, avatarProvider);
+        tools = new ToolRegistry(administrator, this::enabled, tokenManager, groupFileUploader, avatarProvider, cosService);
         this.botStateGetter = botStateGetter;
 
         try {
             settings = conf;
 
             if (settings.enabled()) {
-                JavaTools.register(tools, settings);
+                client = new ResponsesClient(settings);
+                JavaTools.register(tools, settings, skills, client::selection);
                 ServiceToolDefinitions.register(new ServiceTools(tools, ostella, asteroid, osuToken));
-                reload();
+                reloadResources();
                 engine = new AgentEngine(
                         settings,
-                        new ResponsesClient(settings),
+                        client,
                         tools,
                         () -> prompt,
                         new ConversationStore(Path.of("data", "agent-conversations")),
                         this::enabled
                 );
             } else {
+                client = null;
                 engine = null;
             }
         } catch (IOException e) {
@@ -130,10 +137,25 @@ public final class AgentChatHandler implements AutoCloseable {
     public static String getRefContent(List<MsgElem> elements) {
         return elements.stream()
                 .filter(Objects::nonNull)
-                .filter(e -> e.content() != null && !e.content().isBlank())
+                .map(AgentChatHandler::toContent)
+                .filter(s -> !s.isBlank())
                 .findFirst()
-                .map(MsgElem::content)
                 .orElse(null);
+    }
+
+    @NotNull
+    private static String toContent(MsgElem elem) {
+        StringBuilder sb = new StringBuilder();
+        if (elem.attachments() != null && !elem.attachments().isEmpty()) {
+            elem.attachments().stream()
+                    .filter(e -> e.url() != null && e.filename() != null)
+                    .map(e -> "![%s](%s)\n".formatted(e.filename(), e.url()))
+                    .forEach(sb::append);
+        }
+        if (elem.content() != null && !elem.content().isBlank()) {
+            sb.append(elem.content());
+        }
+        return sb.toString();
     }
 
     private static boolean isImageFilename(String name) {
@@ -144,12 +166,27 @@ public final class AgentChatHandler implements AutoCloseable {
         return engine != null && AiPermission.isActivated(groupId);
     }
 
-    public void reload() throws IOException {
+    public synchronized void reload() throws IOException {
+        if (client == null) throw new IOException("Agent is disabled");
+        AgentConfig next;
+        try {
+            next = ConfigLoader.loadConfig().agent();
+        } catch (RuntimeException e) {
+            throw new IOException("Cannot load config.yml", e);
+        }
+        if (next == null || next.models() == null || next.models().chat() == null || next.models().chat().isBlank()) {
+            throw new IOException("Missing agent.models.chat in config.yml");
+        }
+        reloadResources();
+        client.reloadModels(next);
+    }
+
+    private void reloadResources() throws IOException {
         String nextPrompt = Files.readString(Path.of(settings.promptFile()));
         if (nextPrompt.isBlank()) throw new IllegalArgumentException("Agent prompt is empty");
 
         HttpTools.reload(Path.of(settings.toolsFile()), tools);
-        prompt = nextPrompt;
+        prompt = nextPrompt + skills.reload();
 
         AiPermission.loadFromFile();
     }
@@ -188,6 +225,10 @@ public final class AgentChatHandler implements AutoCloseable {
 
         engine.accept(groupId, new AgentEngine.Message(messageId, senderId, nickname, groupNickname,
                 text, getRefContent(elements), List.of(), System.currentTimeMillis(), null));
+    }
+
+    public void recordCommandResult(String groupId, String command, String content) {
+        if (enabled(groupId)) engine.recordCommandResult(groupId, command, content);
     }
 
     public void rememberNames(String groupId, Map<String, String> names) {
@@ -261,7 +302,7 @@ public final class AgentChatHandler implements AutoCloseable {
                                 ctx.sendReply(at(ctx) + "已启用本群AI对话喵。");
                             } else {
                                 if (administrator.test(ctx.senderUserId())) {
-                                    AiPermission.permits(ctx.groupId());
+                                    AiPermission.grant(ctx.groupId());
                                     AiPermission.activate(ctx.groupId());
                                     ctx.sendReply(at(ctx) + "已授权并启用本群AI对话喵。");
                                 } else {

@@ -13,6 +13,7 @@ import xyz.zcraft.seira.api.data.*;
 import xyz.zcraft.seira.bot.data.FileInfo;
 import xyz.zcraft.seira.command.ResolutionException;
 import xyz.zcraft.seira.command.parse.SnapshotSelection;
+import xyz.zcraft.seira.data.UserStatRecord;
 import xyz.zcraft.seira.util.TimeDurationParser;
 
 import java.io.IOException;
@@ -61,11 +62,11 @@ public class OstellaApi {
             final HttpResponse<String> send = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
             if (send.statusCode() != 200) {
-                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取多人房间失败");
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取好友列表失败");
             }
 
             final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
-            ApiUtil.ensureApiSuccess(r, "获取多人房间失败");
+            ApiUtil.ensureApiSuccess(r, "获取好友列表失败");
             final JsonArray data = ApiUtil.requireResultArray(r, "获取好友响应缺少结果数组");
 
             LinkedList<FriendEntry> followed = new LinkedList<>();
@@ -123,18 +124,59 @@ public class OstellaApi {
         );
     }
 
-    public static Response<Base64Bytes> getReworkedBestResponse(long uid, String version) {
+    public static List<PpCalculator> getPpCalculators() {
+        String error = "获取 PP 计算器列表失败";
+        try {
+            var request = requestBuilder().uri(URI.create(ENDPOINT + "/pp/calculators")).GET().build();
+            var response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), error);
+            }
+            var raw = GSON.fromJson(response.body(), RawResponse.class);
+            ApiUtil.ensureApiSuccess(raw, error);
+            var data = ApiUtil.requireResultArray(raw, error);
+            return List.of(GSON.fromJson(data, PpCalculator[].class));
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
+    private static String calculatorQuery(String version, String baseVersion) {
+        return "?version=" + URLEncoder.encode(version, StandardCharsets.UTF_8)
+                + (baseVersion == null ? "" : "&baseVersion=" + URLEncoder.encode(baseVersion, StandardCharsets.UTF_8));
+    }
+
+    public static Response<Base64Bytes> getReworkedBestResponse(long uid, String version, String baseVersion) {
         return getBase64BytesResponse(
-                "/users/" + uid + "/scores/bestof/recalculate?version=" + version,
+                "/users/" + uid + "/scores/bestof/recalculate" + calculatorQuery(version, baseVersion),
                 "获取Rework最好成绩失败",
                 null
         );
+    }
+
+    public static Response<Base64Bytes> getReworkedScoreResponse(String scoreId, String version, String baseVersion) {
+        return getBase64BytesResponse(
+                "/scores/" + scoreId + "/recalculate" + calculatorQuery(version, baseVersion),
+                "获取Rework成绩失败",
+                null
+        );
+    }
+
+    public record PpCalculator(int id, String name, String description, String date, String commit) {
     }
 
     public static Response<Base64Bytes> getUserInfoResponse(long uid) {
         return getBase64BytesResponse(
                 "/users/" + uid,
                 "获取玩家资料失败",
+                null
+        );
+    }
+
+    public static Response<Base64Bytes> getUserEtxResponse(long uid) {
+        return getBase64BytesResponse(
+                "/users/" + uid + "/etx",
+                "获取玩家 ETX 失败",
                 null
         );
     }
@@ -166,6 +208,30 @@ public class OstellaApi {
             final var data = r.getData().getAsJsonObject();
 
             return GSON.fromJson(data, UserExtended.class);
+        } catch (IOException | InterruptedException e) {
+            throw requestFailure(e);
+        }
+    }
+
+    public static UserHistory getUserHistory(long uid, int days) {
+        try {
+            HttpRequest request = requestBuilder()
+                    .uri(URI.create(ENDPOINT + "/users/" + uid + "/history?days=" + days))
+                    .header("Accept", "application/json")
+                    .GET()
+                    .build();
+
+            final HttpResponse<String> send = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (send.statusCode() != 200) {
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取用户历史失败");
+            }
+
+            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
+            ApiUtil.ensureApiSuccess(r, "获取用户历史失败");
+            final var data = r.getData().getAsJsonObject();
+
+            return GSON.fromJson(data, UserHistory.class);
         } catch (IOException | InterruptedException e) {
             throw requestFailure(e);
         }
@@ -242,11 +308,11 @@ public class OstellaApi {
             final HttpResponse<String> send = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
             if (send.statusCode() != 200) {
-                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取多人房间失败");
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取好友列表失败");
             }
 
             final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
-            ApiUtil.ensureApiSuccess(r, "获取多人房间失败");
+            ApiUtil.ensureApiSuccess(r, "获取好友列表失败");
             final JsonObject data = r.getData().getAsJsonObject();
 
             return Response.<Room>fromHeaders(send.headers())
@@ -293,7 +359,7 @@ public class OstellaApi {
     }
 
     public static Response<Base64Bytes> getBeatmapResponse(long beatmapId, String mod) {
-        return getBase64BytesResponse("/beatmaps/" + beatmapId + (mod != null ? "?mod=" + mod : ""), "获取谱面失败", null);
+        return getBase64BytesResponse("/beatmaps/" + beatmapId + (mod != null ? "?mod=" + URLEncoder.encode(mod, StandardCharsets.UTF_8) : ""), "获取谱面失败", null);
     }
 
     public static Response<Base64Bytes> getBeatmapUserScores(long beatmapId, long userId) {
@@ -542,7 +608,7 @@ public class OstellaApi {
         }
     }
 
-    public static ReplayTaskInfo createObscuredReplayRenderTask(long scoreId, QqUploadRequest qqUpload, String skinName) {
+    public static ReplayTaskInfo createObscuredReplayRenderTask(long scoreId, QqUploadRequest qqUpload, Map<String, Object> renderConfig) {
         if (scoreId <= 0) {
             throw new IllegalArgumentException("成绩ID必须为正整数");
         }
@@ -550,10 +616,9 @@ public class OstellaApi {
         TimeDurationParser.TimeRange timeRange = getScoreHighlight(scoreId, 10);
         HttpRequest request = requestBuilder()
                 .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId
-                        + "?obscured=true" + timeRange.toQueryString()
-                        + "&skin=" + URLEncoder.encode(skinName, StandardCharsets.UTF_8)))
+                        + "?obscured=true" + timeRange.toQueryString()))
                 .header("Content-Type", "application/json")
-                .POST(renderRequestBody(qqUpload))
+                .POST(HttpRequest.BodyPublishers.ofString(renderRequestBody(qqUpload, renderConfig).toString()))
                 .build();
 
         return getReplayTaskInfo(request);
@@ -643,14 +708,9 @@ public class OstellaApi {
     }
 
     public static ReplayTaskInfo createBeatmapPreviewTask(long beatmapId, String mods, TimeDurationParser.TimeRange range,
-                                                          QqUploadRequest qqUpload, String skin) {
-        JsonObject body = new JsonObject();
-        if (mods != null && !mods.isBlank()) {
-            body.addProperty("mods", mods);
-        }
-        if (qqUpload != null) {
-            body.add("qqUpload", GSON.toJsonTree(qqUpload));
-        }
+                                                          QqUploadRequest qqUpload, Map<String, Object> renderConfig) {
+        JsonObject body = renderRequestBody(qqUpload, renderConfig);
+        if (mods != null && !mods.isBlank()) body.addProperty("mods", mods);
 
         String rangeQuery = range == null
                 ? ""
@@ -658,7 +718,7 @@ public class OstellaApi {
 
         HttpRequest request = requestBuilder()
                 .uri(URI.create(ENDPOINT + "/replays/renders/preview/" + beatmapId
-                        + "?skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8) + rangeQuery))
+                        + rangeQuery.replaceFirst("^&", "?")))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
@@ -666,19 +726,17 @@ public class OstellaApi {
     }
 
     public static ReplayTaskInfo createReplayShowcaseTask(long beatmapId, String[] scoreTargets,
-                                                          QqUploadRequest qqUpload, String skin) {
+                                                          QqUploadRequest qqUpload, Map<String, Object> renderConfig) {
         scoreTargets = scoreTargets == null ? new String[0] : scoreTargets;
 
         if (scoreTargets.length == 0) {
             throw new RuntimeException("同屏回放需要至少一个ID。");
         }
 
-        JsonObject body = GSON.toJsonTree(Map.of("ids", scoreTargets)).getAsJsonObject();
-        if (qqUpload != null) {
-            body.add("qqUpload", GSON.toJsonTree(qqUpload));
-        }
+        JsonObject body = renderRequestBody(qqUpload, renderConfig);
+        body.add("ids", GSON.toJsonTree(scoreTargets));
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/showcase/" + beatmapId + "?skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
+                .uri(URI.create(ENDPOINT + "/replays/renders/showcase/" + beatmapId))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
@@ -694,19 +752,16 @@ public class OstellaApi {
 
     public static ReplayTaskInfo createReplayRenderTask(String scoreId,
                                                         TimeDurationParser.TimeRange timeRange,
-                                                        QqUploadRequest qqUpload, String skin) {
+                                                        QqUploadRequest qqUpload, Map<String, Object> renderConfig) {
         if (timeRange == null) {
             timeRange = getScoreHighlight(scoreId, 5);
         }
 
-        if (skin == null) skin = "default";
-
         HttpRequest request = requestBuilder()
-                .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId + "?"
-                        + timeRange.toQueryString()
-                        + "&skin=" + URLEncoder.encode(skin, StandardCharsets.UTF_8)))
+                .uri(URI.create(ENDPOINT + "/replays/renders/score/" + scoreId
+                        + timeRange.toQueryString().replaceFirst("^&", "?")))
                 .header("Content-Type", "application/json")
-                .POST(renderRequestBody(qqUpload))
+                .POST(HttpRequest.BodyPublishers.ofString(renderRequestBody(qqUpload, renderConfig).toString()))
                 .build();
 
         return getReplayTaskInfo(request);
@@ -735,7 +790,7 @@ public class OstellaApi {
             final JsonObject data = rawResponse.getData().getAsJsonObject();
 
             return new TimeDurationParser.TimeRange(
-                    Math.max(0, (int) (data.get("start").getAsLong() / 1000)) - extend,
+                    Math.max(0, (int) (data.get("start").getAsLong() / 1000) - extend),
                     (int) (data.get("end").getAsLong() / 1000) + extend
             );
         } catch (IOException | InterruptedException e) {
@@ -862,10 +917,10 @@ public class OstellaApi {
 
             final BeatmapExtended beatmap = GSON.fromJson(data.get("beatmap"), BeatmapExtended.class);
 
-            Double start = data.has("start") ? data.get("start").getAsDouble() : null;
-            Double end = data.has("end") ? data.get("end").getAsDouble() : null;
-            String mods = data.has("mods") ? data.get("mods").getAsString() : null;
-            String selection = data.has("selection") ? data.get("selection").getAsString() : null;
+            Double start = data.has("start") && !data.get("start").isJsonNull() ? data.get("start").getAsDouble() : null;
+            Double end = data.has("end") && !data.get("end").isJsonNull() ? data.get("end").getAsDouble() : null;
+            String mods = data.has("mods") && !data.get("mods").isJsonNull() ? data.get("mods").getAsString() : null;
+            String selection = data.has("selection") && !data.get("selection").isJsonNull() ? data.get("selection").getAsString() : null;
 
             return new ReplayTaskInfo(
                     taskId, status, position, beatmap, data.getAsJsonArray("scores"), start, end, mods, selection);
@@ -934,13 +989,11 @@ public class OstellaApi {
         }
     }
 
-    private static HttpRequest.BodyPublisher renderRequestBody(QqUploadRequest qqUpload) {
-        if (qqUpload == null) {
-            return HttpRequest.BodyPublishers.noBody();
-        }
+    private static JsonObject renderRequestBody(QqUploadRequest qqUpload, Map<String, Object> renderConfig) {
         JsonObject body = new JsonObject();
-        body.add("qqUpload", GSON.toJsonTree(qqUpload));
-        return HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8);
+        body.add("renderConfig", GSON.toJsonTree(renderConfig));
+        if (qqUpload != null) body.add("qqUpload", GSON.toJsonTree(qqUpload));
+        return body;
     }
 
     public static RenderStat getRenderStat(String jobId) {
@@ -1209,7 +1262,7 @@ public class OstellaApi {
             final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
 
             if (send.statusCode() == 404) {
-                final Integer errCode = ApiUtil.extractErrorCode(r);
+                final Integer errCode = r != null ? ApiUtil.extractErrorCode(r) : null;
                 if (errCode != null && errCode == ErrorCode.NO_SCORE_FOUND.getCode()) {
                     throw new ApiRequestException(ErrorCode.NO_SCORE_FOUND.getCode(), "回放上传失败：无法获取对应的成绩", "");
                 }
@@ -1228,6 +1281,9 @@ public class OstellaApi {
             Thread.currentThread().interrupt();
         }
         return new RuntimeException(exception);
+    }
+
+    public record UserHistory(UserExtended user, List<UserStatRecord> history) {
     }
 
     public record BatchSearchQuery(String title, String artist) {

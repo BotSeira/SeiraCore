@@ -166,7 +166,15 @@ public final class AgentEngine implements AutoCloseable {
         });
     }
 
-    private void enqueue(String conversationId, Message message, Session session, long now) {
+    synchronized void recordCommandResult(String groupId, String command, String content) {
+        if (closed || content == null || content.isBlank()) return;
+        String text = "[指令结果 " + command + "] " + content.replaceAll("(?i)<qqbot-at-user\\b[^>]*>", "");
+        var result = new CommandResult(new AgentInput.Text("assistant",
+                text.substring(0, Math.min(text.length(), AgentInput.MAX_HISTORY_TEXT_LENGTH))));
+        enqueue(groupId, result, session(groupId), System.currentTimeMillis());
+    }
+
+    private void enqueue(String conversationId, InboxItem message, Session session, long now) {
         if (message.id() != null && session.received.contains(message.id())) return;
         if (session.inbox.size() >= 100) {
             var history = session.inbox.stream().filter(item -> item.reply() == null).findFirst();
@@ -241,8 +249,13 @@ public final class AgentEngine implements AutoCloseable {
                 synchronized (this) {
                     if (input.isEmpty() && session.inbox.stream().noneMatch(item -> item.reply() != null)) return;
 
-                    Message current;
-                    while ((current = session.inbox.poll()) != null) {
+                    InboxItem entry;
+                    while ((entry = session.inbox.poll()) != null) {
+                        if (entry instanceof CommandResult result) {
+                            input.add(result.text());
+                            continue;
+                        }
+                        Message current = (Message) entry;
                         if (current.reply() != null) authors.add(current.senderId());
                         String alias = session.participants.computeIfAbsent(current.senderId(), ignored -> "u" + (session.participants.size() + 1));
 
@@ -258,7 +271,13 @@ public final class AgentEngine implements AutoCloseable {
                 if (++rounds > 512) throw new IllegalStateException("Agent response limit reached");
                 if (!allowed.test(id)) throw new CancellationException("Conversation disabled");
 
-                var context = new ToolRegistry.ToolContext(id, authors, session.participants, session.names, reply);
+                Map<String, String> participantsSnapshot;
+                Map<String, String> namesSnapshot;
+                synchronized (this) {
+                    participantsSnapshot = Map.copyOf(session.participants);
+                    namesSnapshot = Map.copyOf(session.names);
+                }
+                var context = new ToolRegistry.ToolContext(id, authors, participantsSnapshot, namesSnapshot, reply);
                 var snapshot = tools.snapshot(context);
                 Consumer<PendingMessage> destination = reply;
 
@@ -267,7 +286,7 @@ public final class AgentEngine implements AutoCloseable {
                 var delivered = new AtomicBoolean();
                 Consumer<String> listener = text -> {
                     delivered.set(true);
-                    destination.accept(PendingMessage.ofMarkdownRaw(renderMentions(text, session.participants, uid -> UserDataStore.findGroupOpenIdByUid(id, uid))));
+                    destination.accept(PendingMessage.ofMarkdownRaw(renderMentions(text, participantsSnapshot, uid -> UserDataStore.findGroupOpenIdByUid(id, uid))));
                 };
                 ResponsesClient.Response response;
                 List<AgentInput> requestInput = input;
@@ -326,6 +345,8 @@ public final class AgentEngine implements AutoCloseable {
                 for (var item : input) {
                     if (item instanceof AgentInput.UserMessage message) {
                         session.history.add(new AgentInput.UserHistory(message));
+                    } else if (item instanceof AgentInput.Text text) {
+                        session.history.add(text);
                     }
                 }
                 for (var item : response.output()) {
@@ -394,9 +415,22 @@ public final class AgentEngine implements AutoCloseable {
         tools.close();
     }
 
+    private sealed interface InboxItem {
+        default String id() {
+            return null;
+        }
+
+        default Consumer<PendingMessage> reply() {
+            return null;
+        }
+    }
+
+    private record CommandResult(AgentInput.Text text) implements InboxItem {
+    }
+
     public record Message(
             String id, String senderId, String senderName, String senderNick, String text, String ref,
-            List<Attachment> attachments, long timestamp, Consumer<PendingMessage> reply) {
+            List<Attachment> attachments, long timestamp, Consumer<PendingMessage> reply) implements InboxItem {
         public Message {
             attachments = attachments == null ? List.of() : List.copyOf(attachments);
         }
@@ -404,7 +438,7 @@ public final class AgentEngine implements AutoCloseable {
 
     private static final class Session {
         final ArrayDeque<AgentInput.History> history = new ArrayDeque<>();
-        final ArrayDeque<Message> inbox = new ArrayDeque<>();
+        final ArrayDeque<InboxItem> inbox = new ArrayDeque<>();
         /**
          * Map of participant's open id and alias.
          */

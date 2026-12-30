@@ -16,8 +16,6 @@ import xyz.zcraft.seira.command.route.Router;
 import xyz.zcraft.seira.config.AppConfig;
 import xyz.zcraft.seira.data.MessageMention;
 import xyz.zcraft.seira.db.UserDataStore;
-import xyz.zcraft.seira.discord.DiscordBridgeService;
-import xyz.zcraft.seira.discord.QqIncomingMessage;
 import xyz.zcraft.seira.interaction.data.InteractionEvent;
 
 import java.net.URI;
@@ -45,7 +43,6 @@ public class WSClient extends WebSocketClient {
     private final AtomicLong sequence = new AtomicLong(-1);
     private final Router router;
     private final AttachmentHandler attachmentHandler;
-    private final DiscordBridgeService discordBridgeService;
     private final InteractionHandler interactionHandler;
     private volatile boolean heartbeatAcked = true;
     @Setter
@@ -57,7 +54,6 @@ public class WSClient extends WebSocketClient {
             Supplier<AccessToken> tokenSupplier,
             Router router,
             AttachmentHandler attachmentHandler,
-            DiscordBridgeService discordBridgeService,
             Executor eventExecutor,
             InteractionHandler interactionHandler
     ) {
@@ -66,7 +62,6 @@ public class WSClient extends WebSocketClient {
         this.tokenSupplier = tokenSupplier;
         this.router = java.util.Objects.requireNonNull(router);
         this.attachmentHandler = java.util.Objects.requireNonNull(attachmentHandler);
-        this.discordBridgeService = java.util.Objects.requireNonNull(discordBridgeService);
         this.eventExecutor = java.util.Objects.requireNonNull(eventExecutor);
         this.interactionHandler = interactionHandler;
 
@@ -160,7 +155,7 @@ public class WSClient extends WebSocketClient {
         final String groupOpenid = data.get("group_openid").getAsString();
         final String memberOpenid = data.get("member_openid").getAsString();
 
-        UserDataStore.upsertGroupMember(groupOpenid, memberOpenid);
+        UserDataStore.removeGroupMember(groupOpenid, memberOpenid);
     }
 
     private void onInteraction(JsonObject payload) {
@@ -189,19 +184,22 @@ public class WSClient extends WebSocketClient {
 
         String msgIdx = null;
 
-        final JsonArray extArr = data.get("message_scene").getAsJsonObject().get("ext").getAsJsonArray();
-
-        for (JsonElement elem : extArr) {
-            final String str = elem.getAsString();
-
-            if (str.startsWith("msg_idx=")) {
-                msgIdx = str.substring("msg_idx=".length());
+        if (data.has("message_scene") && data.get("message_scene").isJsonObject()) {
+            JsonObject scene = data.getAsJsonObject("message_scene");
+            if (scene.has("ext") && scene.get("ext").isJsonArray()) {
+                final JsonArray extArr = scene.getAsJsonArray("ext");
+                for (JsonElement elem : extArr) {
+                    final String str = elem.getAsString();
+                    if (str.startsWith("msg_idx=")) {
+                        msgIdx = str.substring("msg_idx=".length());
+                    }
+                }
             }
         }
 
         List<MsgElem> msgElemList = new ArrayList<>();
 
-        if (data.has("msg_elements")) {
+        if (data.has("msg_elements") && data.get("msg_elements").isJsonArray()) {
             data.get("msg_elements").getAsJsonArray()
                     .forEach(elem -> msgElemList.add(GSON.fromJson(elem, MsgElem.class)));
         }
@@ -237,9 +235,12 @@ public class WSClient extends WebSocketClient {
         String groupId = data.get("group_openid").getAsString();
         JsonObject author = data.get("author").getAsJsonObject();
         String openId = author.get("member_openid").getAsString();
-        String memberNickname = author.get("member_nickname").getAsString();
-        String username = author.get("username").getAsString();
-        String memberRole = author.get("member_role").getAsString(); // owner admin member
+        String memberNickname = author.has("member_nickname") && !author.get("member_nickname").isJsonNull()
+                ? author.get("member_nickname").getAsString() : "";
+        String username = author.has("username") && !author.get("username").isJsonNull()
+                ? author.get("username").getAsString() : "";
+        String memberRole = author.has("member_role") && !author.get("member_role").isJsonNull()
+                ? author.get("member_role").getAsString() : "member"; // owner admin member
 
         Map<String, String> nicks = new HashMap<>();
         if (data.has("mentions") && data.get("mentions").isJsonArray()) {
@@ -251,49 +252,28 @@ public class WSClient extends WebSocketClient {
 
         String msgIdx = null;
 
-        final JsonArray extArr = data.get("message_scene").getAsJsonObject().get("ext").getAsJsonArray();
-
-        for (JsonElement elem : extArr) {
-            final String str = elem.getAsString();
-
-            if (str.startsWith("msg_idx=")) {
-                msgIdx = str.substring("msg_idx=".length());
+        if (data.has("message_scene") && data.get("message_scene").isJsonObject()) {
+            JsonObject scene = data.getAsJsonObject("message_scene");
+            if (scene.has("ext") && scene.get("ext").isJsonArray()) {
+                final JsonArray extArr = scene.getAsJsonArray("ext");
+                for (JsonElement elem : extArr) {
+                    final String str = elem.getAsString();
+                    if (str.startsWith("msg_idx=")) {
+                        msgIdx = str.substring("msg_idx=".length());
+                    }
+                }
             }
         }
 
         List<MsgElem> msgElemList = new ArrayList<>();
 
-        if (data.has("msg_elements")) {
+        if (data.has("msg_elements") && data.get("msg_elements").isJsonArray()) {
             data.get("msg_elements").getAsJsonArray()
                     .forEach(elem -> msgElemList.add(GSON.fromJson(elem, MsgElem.class)));
         }
 
         List<Attachment> attachments = parseAttachments(data);
         Map<String, String> mentions = parseMentions(data);
-
-        if (!openId.equals(config.qq().selfId())) {
-            String resultName;
-            for (String name : List.of("nickname", "username", "member_name", "member_openid")) {
-                if (author.has(name) && !author.get(name).isJsonNull()) {
-                    String value = author.get(name).getAsString();
-                    if (!value.isBlank()) {
-                        resultName = value;
-                        break;
-                    }
-                }
-            }
-            resultName = "QQ用户";
-
-            discordBridgeService.acceptQqMessage(new QqIncomingMessage(
-                    groupId,
-                    openId,
-                    resultName,
-                    msgId,
-                    stripSelfMention(content),
-                    attachments,
-                    mentions
-            ));
-        }
 
         router.rememberMentionNames(groupId, mentions);
         router.onGroupMessageReceived(
@@ -363,7 +343,7 @@ public class WSClient extends WebSocketClient {
             AUDIO_ACTION (1 << 29)
             PUBLIC_GUILD_MESSAGES (1 << 30) // 消息事件，此为公域的消息事件
          */
-        data.addProperty("intents", 1 << 25 | 1 << 26 | 1 << 28 | 1 << 30 | 1 << 24);
+        data.addProperty("intents", 1 | 1 << 25 | 1 << 26 | 1 << 28 | 1 << 30 | 1 << 24);
 
         JsonObject payload = new JsonObject();
         payload.addProperty("op", 2);

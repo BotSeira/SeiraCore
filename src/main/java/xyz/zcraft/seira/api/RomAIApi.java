@@ -27,12 +27,11 @@ public class RomAIApi {
 
     static {
         var proxy = Seira.getConfig().discord().proxy();
-        CLIENT = HttpClient.newBuilder()
-                .proxy(ProxySelector.of(
-                        new InetSocketAddress(proxy.host(), proxy.port())
-                ))
-                .connectTimeout(Duration.ofSeconds(20))
-                .build();
+        var builder = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20));
+        if (proxy != null && proxy.enabled()) {
+            builder.proxy(ProxySelector.of(new InetSocketAddress(proxy.host(), proxy.port())));
+        }
+        CLIENT = builder.build();
     }
 
     public static List<RomAIMatch> getActiveMatches() {
@@ -43,6 +42,9 @@ public class RomAIApi {
                     .build();
 
             final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw new RuntimeException("RomAI API returned HTTP " + response.statusCode());
+            }
 
             final JsonArray arr = JsonParser.parseString(response.body()).getAsJsonArray();
 

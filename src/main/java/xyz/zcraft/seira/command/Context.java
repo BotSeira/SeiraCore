@@ -1,8 +1,10 @@
 package xyz.zcraft.seira.command;
 
+import org.jetbrains.annotations.NotNull;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
 import xyz.zcraft.seira.data.SendResult;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -10,14 +12,14 @@ public record Context(
         String senderGroupNickname, String senderNickname, String senderUserId,
         String groupId, String messageId, String command,
         String[] args, String query, String rawContent, ReplyChannel replies, Consumer<String> recorder,
-        int permissionLevel
+        int permissionLevel, @NotNull Map<String, String> nicks
 ) {
     public Context(
             String senderGroupNickname, String senderNickname, String senderUserId,
             String groupId, String messageId, String command,
-            String[] args, String rawContent, String query, int permissionLevel
+            String[] args, String rawContent, String query, int permissionLevel, Map<String, String> nicks
     ) {
-        this(senderGroupNickname, senderNickname, senderUserId, groupId, messageId, command, args, query, rawContent, null, null, permissionLevel);
+        this(senderGroupNickname, senderNickname, senderUserId, groupId, messageId, command, args, query, rawContent, null, null, permissionLevel, nicks);
     }
 
     public Context {
@@ -32,7 +34,8 @@ public record Context(
     public Context withReplies(ReplyChannel replyChannel) {
         return new Context(
                 senderGroupNickname, senderNickname, senderUserId, groupId, messageId, command, args, query, rawContent,
-                Objects.requireNonNull(replyChannel, "replyChannel"), recorder, permissionLevel
+                Objects.requireNonNull(replyChannel, "replyChannel"), recorder, permissionLevel,
+                nicks
         );
     }
 
@@ -55,14 +58,17 @@ public record Context(
 
     public Context asCommand(String nextCommand, String[] nextArgs, String nextQuery) {
         return new Context(
-                senderGroupNickname, senderNickname, senderUserId, groupId, messageId, nextCommand, nextArgs, nextQuery, rawContent, replies, recorder, permissionLevel
+                senderGroupNickname, senderNickname, senderUserId, groupId,
+                messageId, nextCommand, nextArgs, nextQuery, rawContent, replies, recorder, permissionLevel,
+                nicks
         );
     }
 
     public Context withRecorder(Consumer<String> recorder) {
         return new Context(
                 senderGroupNickname, senderNickname, senderUserId, groupId, messageId, command, args, query, rawContent,
-                replies, Objects.requireNonNull(recorder, "recorder"), permissionLevel
+                replies, Objects.requireNonNull(recorder, "recorder"), permissionLevel,
+                nicks
         );
     }
 
@@ -74,14 +80,12 @@ public record Context(
     }
 
     public SendResult sendReply(PendingMessage message, boolean ref) {
-        record(message);
-        return requireReplies().sendReply(Objects.requireNonNull(message, "message"), ref);
+        return record(message, requireReplies().sendReply(Objects.requireNonNull(message, "message"), ref));
     }
 
     public SendResult sendReply(String message) {
         final PendingMessage msg = PendingMessage.ofMarkdownRaw(message);
-        record(msg);
-        return requireReplies().sendReply(msg);
+        return record(msg, requireReplies().sendReply(msg));
     }
 
     public SendResult send(boolean replyFirst, PendingMessage message) {
@@ -108,17 +112,14 @@ public record Context(
      * Sends an active message to the same user or group, without an inbound message reference.
      */
     public SendResult sendMessage(PendingMessage message, boolean ref) {
-        record(message);
-        return requireReplies().sendProactive(Objects.requireNonNull(message, "message"), ref);
+        return record(message, requireReplies().sendProactive(Objects.requireNonNull(message, "message"), ref));
     }
 
     public SendResult sendMessage(PendingMessage message) {
-        record(message);
-        return requireReplies().sendProactive(Objects.requireNonNull(message, "message"));
+        return record(message, requireReplies().sendProactive(Objects.requireNonNull(message, "message")));
     }
 
     public SendResult sendQueueNotice(PendingMessage message) {
-        record(message);
         return requireReplies().sendQueueNotice(Objects.requireNonNull(message, "message"));
     }
 
@@ -129,9 +130,11 @@ public record Context(
         return replies;
     }
 
-    private void record(PendingMessage message) {
-        if (message == null || recorder == null) return;
-        recorder.accept(message.getRealContent());
+    private SendResult record(PendingMessage message, SendResult result) {
+        if (!result.success() || recorder == null) return result;
+        String content = message.getRealContent();
+        if (content != null) recorder.accept(content);
+        return result;
     }
 
     public static class Permission {

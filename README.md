@@ -61,6 +61,7 @@ Seira正在活跃开发中，在使用的过程中可能会有一些Bug，也会
 | `/fclear`       | `/fclear`                                               | 清除好友记录                                                                    |
 | `/bp`           | `/bp [n/a-b] [uid/username/@user] [filters...]`         | 获取最多200条最好成绩或指定范围后过滤；省略数量时返回第一个匹配成绩详情         |
 | `/debp`         | `/debp [n/a-b] [uid/username/@user]`                    | 获取最多200条所有成绩，包括非Ranked成绩                                         |
+| `/rework`       | `/rework [uid/username/@user]`                          | 按照最新Rework重算BP                                                            |
 | `/rs`           | `/rs [n/a-b] [uid/username/@user] [filters...]`         | 获取最多200条最近成绩或指定范围后过滤；省略数量时返回第一个匹配成绩详情         |
 | `/rp`           | `/rp [n/a-b] [uid/username/@user] [filters...]`         | 获取最多200条最近通过成绩或指定范围后过滤；省略数量时返回第一个匹配成绩详情     |
 | `/tb`           | `/tb [#days] [uid/username/@user]`                      | 获取近N天达成的BP（默认1天），并保留完整BP排名编号                              |
@@ -68,8 +69,9 @@ Seira正在活跃开发中，在使用的过程中可能会有一些Bug，也会
 | `/ap`           | `/ap <id/rsN/bpN>`                                      | 获取指定谱面音频预览                                                            |
 | `/mbg`          | `/mbg <id/rsN/bpN>`                                     | 获取指定谱面背景预览                                                            |
 | `/s`            | `/s <id/locId/rsN/bpN>`                                 | 获取指定的在线或本地成绩图                                                      |
-| `/ss`            | `/ss <id> <uid/username/@user>`                                 | 获取指定的用户在特定谱面的成绩列表                                                      |
+| `/ss`           | `/ss <id> <uid/username/@user>`                         | 获取指定的用户在特定谱面的成绩列表                                              |
 | `/sa`           | `/sa <id/locId/rsN/bpN>`                                | 获取指定成绩分析图                                                              |
+| `/res`          | `/res <id/locId/rsN/bpN>`                               | 获取指定成绩Reworked图                                                          |
 | `/ma`           | `/ma [id/locId/rsN/bpN] [n/#n]`                         | 获取指定或最近目标成绩的Miss分析；省略目标时用`#n`指定Miss                      |
 | `/snap`         | `/snap [成绩目标] <mm:ss.fff/秒数s/objN/#N> [±偏移ms]`  | 生成指定时间、物件或 Miss 的完整回放快照；别名 `/snapshot`                      |
 | `/u`            | `/u [uid/username/@user]`                               | 获取指定用户信息                                                                |
@@ -92,13 +94,11 @@ Seira正在活跃开发中，在使用的过程中可能会有一些Bug，也会
 | `/rbp`          | `/rbp [uid/username/@user]`                             | 获取随机BP                                                                      |
 | `/mp`           | `/mp`                                                   | 多人房间列表                                                                    |
 | `/watch`        | `/watch add/del/list [目标]`                            | 添加/删除/列出监视任务                                                          |
-| `/challenge`    | `/challenge configure` → `/challenge start`             | 配置并开始群挑战：指定/随机谱面、自由/固定难度、必选/禁用Mod、水平计分          |
 | `/mpwatch`      | `/mpwatch start/stop/status [目标]`                     | 按群成员添加、停止或查看多人房间监视；`stop all` 可停止本群全部监视             |
 | `/romai`        | `/romai [目标]`                                         | 开始监视自己或目标正在进行的RomAI比赛                                           |
 | `/mc`           | `/mc <服务器地址>`                                      | 获取指定MC服务器状态                                                            |
 | `/ai`           | `/ai [on/off/reset/reset all]`                          | 开启/关闭/重置本群的AI对话                                                      |
 | `/wx`           | `/wx start <UID列表> <谱面ID列表>` / `/wx stop`         | 监视指定玩家在指定谱面取得的成绩，重启后自动恢复                                |
-| `/dcs`          | `/dcs start <guild-id>.<channel-id>` / `/dcs stop`      | 开启或解除当前 QQ 群与 Discord 频道的双向消息同步                               |
 | `/stat`         | `/stat`                                                 | 服务状态和统计信息文本                                                          |
 | `/inspect`      | `/inspect`                                              | 获取当前上下文信息                                                              |
 | `/help`         | `/help`                                                 | 显示帮助信息                                                                    |

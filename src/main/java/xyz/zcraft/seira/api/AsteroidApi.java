@@ -50,7 +50,7 @@ public class AsteroidApi {
 
     public static MinecraftServerStatus getMinecraftServerStatus(String addr) {
         try {
-            var request = requestBuilder("/minecraft/servers/" + URLEncoder.encode(addr, StandardCharsets.UTF_8) + "/status")
+            var request = requestBuilder("/minecraft/servers/" + URLEncoder.encode(addr, StandardCharsets.UTF_8).replace("+", "%20") + "/status")
                     .GET()
                     .build();
 
@@ -104,6 +104,9 @@ public class AsteroidApi {
                     .build();
 
             final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "搜索歌曲失败");
+            }
             final RawResponse rawResponse = GSON.fromJson(response.body(), RawResponse.class);
 
             ApiUtil.ensureApiSuccess(rawResponse, "搜索歌曲失败");
@@ -112,6 +115,7 @@ public class AsteroidApi {
             if (rawResponseData != null && rawResponseData.isJsonObject()) {
                 JsonObject data = rawResponseData.getAsJsonObject();
                 final JsonArray resultArr = data.getAsJsonArray("result");
+                if (resultArr == null) return List.of();
 
                 List<Song> songs = new ArrayList<>(resultArr.size());
 
@@ -136,6 +140,9 @@ public class AsteroidApi {
                     .build();
 
             final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "获取歌曲URL失败");
+            }
             final RawResponse rawResponse = GSON.fromJson(response.body(), RawResponse.class);
 
             ApiUtil.ensureApiSuccess(rawResponse, "获取歌曲URL失败");
@@ -164,6 +171,9 @@ public class AsteroidApi {
                     .build();
 
             final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "识曲失败");
+            }
             final RawResponse rawResponse = GSON.fromJson(response.body(), RawResponse.class);
 
             ApiUtil.ensureApiSuccess(rawResponse, "识曲失败");
@@ -172,6 +182,7 @@ public class AsteroidApi {
             if (rawResponseData != null && rawResponseData.isJsonObject()) {
                 JsonObject data = rawResponseData.getAsJsonObject();
                 final JsonArray resultArr = data.getAsJsonArray("result");
+                if (resultArr == null) return List.of();
 
                 List<MatchResult> songs = new ArrayList<>(resultArr.size());
 
@@ -196,6 +207,9 @@ public class AsteroidApi {
                     .build();
 
             final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "获取歌单失败");
+            }
             final RawResponse rawResponse = GSON.fromJson(response.body(), RawResponse.class);
 
             ApiUtil.ensureApiSuccess(rawResponse, "获取歌单失败");
@@ -204,6 +218,7 @@ public class AsteroidApi {
             if (rawResponseData != null && rawResponseData.isJsonObject()) {
                 JsonObject data = rawResponseData.getAsJsonObject();
                 final JsonArray resultArr = data.getAsJsonArray("result");
+                if (resultArr == null) return List.of();
 
                 List<Song> songs = new ArrayList<>(resultArr.size());
 
@@ -228,6 +243,9 @@ public class AsteroidApi {
                     .build();
 
             final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "获取歌单失败");
+            }
             final RawResponse rawResponse = GSON.fromJson(response.body(), RawResponse.class);
 
             ApiUtil.ensureApiSuccess(rawResponse, "获取歌单失败");
@@ -251,6 +269,9 @@ public class AsteroidApi {
                     .build();
 
             final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "获取卡片所有者失败");
+            }
             final RawResponse rawResponse = GSON.fromJson(response.body(), RawResponse.class);
 
             ApiUtil.ensureApiSuccess(rawResponse, "获取卡片所有者失败");
@@ -259,6 +280,7 @@ public class AsteroidApi {
             if (rawResponseData != null && rawResponseData.isJsonObject()) {
                 JsonObject data = rawResponseData.getAsJsonObject();
                 final JsonArray resultArr = data.getAsJsonArray("result");
+                if (resultArr == null) return List.of();
 
                 List<GachaCardOwn> owns = new ArrayList<>(resultArr.size());
 
@@ -283,6 +305,9 @@ public class AsteroidApi {
                     .build();
 
             final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "获取卡片信息失败");
+            }
             final RawResponse rawResponse = GSON.fromJson(response.body(), RawResponse.class);
 
             ApiUtil.ensureApiSuccess(rawResponse, "获取卡片信息失败");
@@ -291,6 +316,7 @@ public class AsteroidApi {
             if (rawResponseData != null && rawResponseData.isJsonObject()) {
                 JsonObject data = rawResponseData.getAsJsonObject();
                 final JsonArray resultArr = data.getAsJsonArray("result");
+                if (resultArr == null) return List.of();
 
                 List<GachaPlayer> players = new ArrayList<>(resultArr.size());
 
@@ -311,11 +337,14 @@ public class AsteroidApi {
     @Deprecated
     public static byte[] getGachaProfile(String username) {
         try {
-            var request = requestBuilder("/gacha/users/" + URLEncoder.encode(username, StandardCharsets.UTF_8) + "/profile")
+            var request = requestBuilder("/gacha/users/" + URLEncoder.encode(username, StandardCharsets.UTF_8).replace("+", "%20") + "/profile")
                     .GET()
                     .build();
 
             final HttpResponse<byte[]> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "获取用户信息失败");
+            }
 
             return response.body();
         } catch (Exception e) {
@@ -326,11 +355,15 @@ public class AsteroidApi {
 
     public static byte[] getGachaItemMarketTrend(String itemId, String scale) {
         try {
-            var request = requestBuilder("/gacha/market/items/" + URLEncoder.encode(itemId, StandardCharsets.UTF_8) + "/trend?scale=" + scale)
+            var request = requestBuilder("/gacha/market/items/" + URLEncoder.encode(itemId, StandardCharsets.UTF_8).replace("+", "%20")
+                    + "/trend?scale=" + URLEncoder.encode(scale, StandardCharsets.UTF_8))
                     .GET()
                     .build();
 
             final HttpResponse<byte[]> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "获取市场趋势失败");
+            }
 
             return response.body();
         } catch (Exception e) {
@@ -341,11 +374,15 @@ public class AsteroidApi {
 
     public static byte[] getGachaPlayerMarketTrend(String player, boolean sig, String scale) {
         try {
-            var request = requestBuilder("/gacha/market/players/" + URLEncoder.encode(player, StandardCharsets.UTF_8) + "/trend?scale=" + scale + "&sig=" + sig)
+            var request = requestBuilder("/gacha/market/players/" + URLEncoder.encode(player, StandardCharsets.UTF_8).replace("+", "%20")
+                    + "/trend?scale=" + URLEncoder.encode(scale, StandardCharsets.UTF_8) + "&sig=" + sig)
                     .GET()
                     .build();
 
             final HttpResponse<byte[]> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "获取市场趋势失败");
+            }
 
             return response.body();
         } catch (Exception e) {
@@ -356,11 +393,14 @@ public class AsteroidApi {
 
     public static Guide getGachaPlayerMarketGuide(String username) {
         try {
-            var request = requestBuilder("/gacha/market/players/" + URLEncoder.encode(username, StandardCharsets.UTF_8) + "/guide")
+            var request = requestBuilder("/gacha/market/players/" + URLEncoder.encode(username, StandardCharsets.UTF_8).replace("+", "%20") + "/guide")
                     .GET()
                     .build();
 
             final HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "获取玩家市场摘要失败");
+            }
             final RawResponse rawResponse = GSON.fromJson(response.body(), RawResponse.class);
 
             ApiUtil.ensureApiSuccess(rawResponse, "获取玩家市场摘要失败");
@@ -384,6 +424,9 @@ public class AsteroidApi {
                     .build();
 
             final HttpResponse<byte[]> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (ApiUtil.codeNotOk(response.statusCode())) {
+                throw ApiUtil.parseHttpError(response.body(), response.statusCode(), "获取燃烧文字GIF失败");
+            }
 
             return response.body();
         } catch (Exception e) {

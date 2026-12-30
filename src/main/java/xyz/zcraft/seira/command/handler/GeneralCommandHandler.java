@@ -15,6 +15,7 @@ import xyz.zcraft.seira.command.parse.TargetResolver;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
 import xyz.zcraft.seira.data.Notice;
 import xyz.zcraft.seira.data.UploadedImage;
+import xyz.zcraft.seira.data.UserStatRecord;
 import xyz.zcraft.seira.db.UserDataStore;
 import xyz.zcraft.seira.services.DailyLuck;
 import xyz.zcraft.seira.services.NoticeStore;
@@ -22,6 +23,8 @@ import xyz.zcraft.seira.util.dice.Dice;
 import xyz.zcraft.seira.util.dice.expr.DiceExpr;
 import xyz.zcraft.seira.util.dice.result.DiceResult;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
@@ -72,6 +75,16 @@ public final class GeneralCommandHandler {
             ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
 //            var completion = replyFactory.userInfoMessage(context, response);
 //            context.sendReply(taskCoordinator.imageMessage(response, completion));
+        }
+    }
+
+    public void handleUserEtx(Context ctx) {
+        String player = resolver.player(ctx.argumentCount() == 0 ? null : ctx.argument(0), ctx.senderUserId());
+
+        try (var _ = taskCoordinator.beginRequest(ctx, "User Etx")) {
+            long uid = OstellaApi.resolveUid(player);
+            var response = OstellaApi.getUserEtxResponse(uid);
+            ctx.sendReply(PendingMessage.ofImageBase64(response.getContent().toBase64()));
         }
     }
 
@@ -247,7 +260,12 @@ public final class GeneralCommandHandler {
         long noticeId;
 
         if (context.argumentCount() == 1) {
-            noticeId = Long.parseLong(context.argument(0));
+            try {
+                noticeId = Long.parseLong(context.argument(0));
+            } catch (NumberFormatException _) {
+                context.sendReply(PendingMessage.ofMarkdownRaw(at(context) + "用法：/notice [公告ID]"));
+                return;
+            }
         } else {
             noticeId = NoticeStore.getNewestId();
         }
@@ -270,8 +288,13 @@ public final class GeneralCommandHandler {
 
         try (var _ = taskCoordinator.beginRequest(ctx, "User Info Short")) {
             long uid = OstellaApi.resolveUid(player);
-            var user = OstellaApi.getUserRaw(uid);
-            ctx.sendReply(replyFactory.userInfoShortMessage(ctx, user));
+            var userHistory = OstellaApi.getUserHistory(uid, 1);
+            var user = userHistory.user();
+            final int dateInt = UserStatRecord.getDateInt(LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(1));
+            var yesterday = userHistory.history().stream()
+                    .filter(u -> u.recordedAt() == dateInt)
+                    .findFirst().orElse(null);
+            ctx.sendReply(replyFactory.userInfoShortMessage(ctx, user, yesterday));
         }
     }
 
@@ -282,6 +305,12 @@ public final class GeneralCommandHandler {
         }
 
         var text = Resolver.parseQqMeme(ctx.query()).trim();
+
+        for (Map.Entry<String, String> nicks : ctx.nicks().entrySet()) {
+            String nick = nicks.getValue() == null ? "" : nicks.getValue();
+            text = text.replace("<@" + nicks.getKey() + ">", nick);
+        }
+
         final String[] lines = text.split("\n");
         if (text.length() > 100
                 || lines.length > 8

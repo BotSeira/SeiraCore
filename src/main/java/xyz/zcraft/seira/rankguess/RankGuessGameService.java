@@ -334,11 +334,11 @@ public final class RankGuessGameService {
             rankType = EndResult.RankType.NOT_A_STANDARD_GAME;
         }
 
-        games.remove(groupId);
-        game.markEnded();
-
         recordWriter.accept(finished);
         weights.recordRound(groupId, game.round.userId(), game.round.scoreId());
+
+        games.remove(groupId);
+        game.markEnded();
 
         return new EndResult(
                 EndResult.EndStatus.FINISHED,
@@ -356,14 +356,18 @@ public final class RankGuessGameService {
     }
 
     public void stopAll() {
-        Map.copyOf(games).forEach((s, g) -> {
+        Map<String, RankGuessGame> snapshot;
+        synchronized (this) {
+            snapshot = Map.copyOf(games);
+        }
+        snapshot.forEach((s, g) -> {
             if (g.isEnded()) return;
 
             end(s, null, true, true);
         });
     }
 
-    public GameStatus getStatus(String s) {
+    public synchronized GameStatus getStatus(String s) {
         final RankGuessGame rankGuessGame = games.get(s);
         if (rankGuessGame == null) {
             return GameStatus.NO_GAME;
@@ -374,7 +378,7 @@ public final class RankGuessGameService {
         return GameStatus.RUNNING;
     }
 
-    public MessageReference getVideoMessageRef(String s) {
+    public synchronized MessageReference getVideoMessageRef(String s) {
         final RankGuessGame rankGuessGame = games.get(s);
         if (rankGuessGame == null || rankGuessGame.getRound() == null || rankGuessGame.getVideoRef() == null) {
             return null;
@@ -383,12 +387,20 @@ public final class RankGuessGameService {
         return rankGuessGame.getVideoRef();
     }
 
-    public int getParticipantCount(String groupId) {
+    public synchronized int getParticipantCount(String groupId) {
         final RankGuessGame rankGuessGame = games.get(groupId);
         if (rankGuessGame == null) {
             return 0;
         }
         return rankGuessGame.guesses.size();
+    }
+
+    public synchronized Map<String, Guess> getGuessesSnapshot(String groupId) {
+        final RankGuessGame rankGuessGame = games.get(groupId);
+        if (rankGuessGame == null) {
+            return Map.of();
+        }
+        return Map.copyOf(rankGuessGame.guesses);
     }
 
     public RankGuessWeights.Probability getProbabilityFor(String groupId, Long boundUid) {
