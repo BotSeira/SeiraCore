@@ -5,9 +5,7 @@ import xyz.zcraft.osu.model.UserExtended;
 import xyz.zcraft.seira.api.ApiRequestException;
 import xyz.zcraft.seira.api.OstellaApi;
 import xyz.zcraft.seira.api.data.MissData;
-import xyz.zcraft.seira.api.data.Response;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
-import xyz.zcraft.seira.challenge.ChallengeService;
 import xyz.zcraft.seira.command.Context;
 import xyz.zcraft.seira.command.ResolutionException;
 import xyz.zcraft.seira.command.TargetHistory;
@@ -35,17 +33,14 @@ public final class ScoreCommandHandler {
     private final TargetHistory history;
     private final TaskCoordinator taskCoordinator;
     private final ReplyFactory replyFactory;
-    private final ChallengeService challengeService;
 
     public ScoreCommandHandler(
             Resolver resolver,
             TargetResolver targets,
             TargetHistory history,
             TaskCoordinator taskCoordinator,
-            ReplyFactory replyFactory,
-            ChallengeService challengeService
+            ReplyFactory replyFactory
     ) {
-        this.challengeService = challengeService;
         this.resolver = resolver;
         this.targets = targets;
         this.history = history;
@@ -96,27 +91,6 @@ public final class ScoreCommandHandler {
             throw new IllegalArgumentException("Invalid score ID: " + id);
         }
         return id < 0 ? "loc" + -id : String.valueOf(id);
-    }
-
-    @Deprecated
-    void collectChallengeScores(Context ctx, Response<?> response) {
-        if (!ctx.inGroup()) return;
-        var ids = new java.util.LinkedHashSet<Long>();
-        var values = new java.util.ArrayList<String>();
-        if (response.getScoreId() != null) values.add(response.getScoreId());
-        if (response.getScoreIds() != null) values.addAll(response.getScoreIds());
-        for (String value : values) {
-            try {
-                ids.add(Long.parseLong(value.trim()));
-            } catch (NumberFormatException ignored) {
-                // Ignore malformed optional response metadata.
-            }
-        }
-        try {
-            challengeService.acceptQueriedScores(ctx.groupId(), ids);
-        } catch (RuntimeException e) {
-            LOG.warn("Failed to update group challenge from score query", e);
-        }
     }
 
     public void handleBests(Context ctx) {

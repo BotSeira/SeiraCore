@@ -17,7 +17,6 @@ import xyz.zcraft.seira.bot.data.GroupBotState;
 import xyz.zcraft.seira.bot.data.MsgElem;
 import xyz.zcraft.seira.bot.data.QQUser;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
-import xyz.zcraft.seira.challenge.ChallengeService;
 import xyz.zcraft.seira.command.*;
 import xyz.zcraft.seira.command.handler.*;
 import xyz.zcraft.seira.command.parse.CommandParser;
@@ -74,7 +73,7 @@ public class Router {
 
     public Router(
             MessageSender messageSender, Supplier<AppConfig> configSupplier, AdminRegistry admins,
-            WebServer webServer, ScoreWatchService watchService, ChallengeService challengeService, MPWatchService mpWatchService,
+            WebServer webServer, ScoreWatchService watchService, MPWatchService mpWatchService,
             RankGuessGameService rankGuessGameService, Executor commandExecutor,
             Runnable commandMetric, Function<byte[], UploadedImage> imageUploader, Supplier<QQUser> selfSupplier,
             AgentChatHandler agentHandler, InteractionHandler interactionHandler,
@@ -104,7 +103,7 @@ public class Router {
 
         BindingCommandHandler bindingCommands = new BindingCommandHandler(startupConfig, replyFactory, bindService);
         ScoreCommandHandler scoreCommands = new ScoreCommandHandler(
-                resolver, targetResolver, history, taskCoordinator, replyFactory, challengeService
+                resolver, targetResolver, history, taskCoordinator, replyFactory
         );
         BeatmapCommandHandler beatmapCommands = new BeatmapCommandHandler(
                 resolver, targetResolver, history, taskCoordinator, replyFactory, videoRenderRecord, this::getAccessTokenFor
