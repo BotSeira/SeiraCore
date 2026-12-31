@@ -399,7 +399,10 @@ public class Router {
 
             final boolean activatedAi = aiChatHandler.enabled(groupId);
 
-            if (group && activatedAi && !(beingAt && parseResult.status() == CommandParser.ParseResult.Status.TEXT)) {
+            var parsed = parseResult.context();
+            boolean contextCommand = parsed != null && "ai".equals(parsed.command()) && parsed.argumentCount() > 0
+                    && Set.of("context", "compact", "reset").contains(parsed.argument(0));
+            if (group && activatedAi && !contextCommand && !(beingAt && parseResult.status() == CommandParser.ParseResult.Status.TEXT)) {
                 aiChatHandler.recordHistory(groupId, messageId, userId, nickname, groupNickname, msgToRecord, attachments, msgElems);
                 legacyAiChatHandler.recordHistory(groupId, nickname, userId, msgToRecord);
             }
@@ -439,7 +442,7 @@ public class Router {
             }
 
             Context command = parseResult.context().withReplies(replies);
-            Context context = group && activatedAi
+            Context context = group && activatedAi && !contextCommand
                     ? command.withRecorder(content -> {
                 try {
                     aiChatHandler.recordCommandResult(groupId, command.command(), content);

@@ -7,11 +7,9 @@ import com.google.gson.JsonParser;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.*;
 import java.util.*;
 
 public final class ConversationStore {
@@ -22,48 +20,72 @@ public final class ConversationStore {
         this.directory = directory;
     }
 
-    private Path file(String id) {
-        return directory.resolve(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)) + ".json");
+    private Path file(String id, String extension) {
+        return directory.resolve(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)) + extension);
     }
 
-    public Saved load(String id) throws IOException {
-        Path path = file(id);
-        if (!Files.exists(path)) return new Saved(null, Map.of(), List.of());
+    Saved load(String id) throws IOException {
+        Path path = file(id, ".json");
+        if (!Files.exists(path)) return new Saved(Map.of(), new ChatContext(null, List.of(), 0, null, 1));
 
         JsonObject root = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
         if (!id.equals(root.get("conversationId").getAsString()))
             throw new IOException("Conversation identity mismatch");
 
-        // Remote stored responses have a finite lifetime. Begin a fresh chain after a day of inactivity.
-        boolean expired = System.currentTimeMillis() - root.get("updatedAt").getAsLong() > 86_400_000L;
-
         Map<String, String> participants = new LinkedHashMap<>();
         root.getAsJsonObject("participants").entrySet().forEach(e -> participants.put(e.getKey(), e.getValue().getAsString()));
-        var history = new ArrayList<AgentInput.Text>();
+        var history = new ArrayList<JsonObject>();
         if (root.has("history")) {
-            root.getAsJsonArray("history").forEach(item -> history.add(GSON.fromJson(item, AgentInput.Text.class)));
+            root.getAsJsonArray("history").forEach(item -> history.add(item.getAsJsonObject()));
         }
-        return new Saved(expired ? null : root.get("responseId").getAsString(), participants, List.copyOf(history));
+        var chat = new ChatContext(root.has("summary") ? root.get("summary").getAsString() : null, history,
+                root.has("compactions") ? root.get("compactions").getAsInt() : 0,
+                root.has("measuredModel") ? root.get("measuredModel").getAsString() : null,
+                root.has("scale") ? root.get("scale").getAsDouble() : 1);
+        return new Saved(participants, chat);
     }
 
-    public void save(String id, String responseId, Map<String, String> participants) throws IOException {
-        save(id, responseId, participants, List.of());
-    }
-
-    public void save(String id, String responseId, Map<String, String> participants,
-                     Collection<AgentInput.History> history) throws IOException {
+    void save(String id, Map<String, String> participants, ChatContext chat, List<JsonObject> turn) throws IOException {
         Files.createDirectories(directory);
+        Path journal = file(id, ".jsonl");
+        long length = Files.exists(journal) ? Files.size(journal) : 0;
+        var entries = new StringBuilder();
+        if (length == 0 && Files.exists(file(id, ".json"))) {
+            var legacy = load(id).chat();
+            if (legacy.summary() != null) entries.append(AgentInput.message("user", legacy.summary())).append('\n');
+            legacy.history().forEach(item -> entries.append(item).append('\n'));
+        }
+        turn.forEach(item -> entries.append(ChatContext.archivalMessage(item)).append('\n'));
+        try {
+            if (!entries.isEmpty())
+                Files.writeString(journal, entries, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            saveSnapshot(id, participants, chat);
+        } catch (IOException error) {
+            if (Files.exists(journal)) {
+                try (var channel = FileChannel.open(journal, StandardOpenOption.WRITE)) {
+                    channel.truncate(length);
+                }
+            }
+            throw error;
+        }
+    }
 
+    private void saveSnapshot(String id, Map<String, String> participants, ChatContext chat) throws IOException {
         JsonObject root = new JsonObject();
         root.addProperty("conversationId", id);
-        root.addProperty("responseId", responseId);
+        if (chat.summary() != null) root.addProperty("summary", chat.summary());
+        root.addProperty("compactions", chat.compactions());
+        if (chat.measuredModel() != null) {
+            root.addProperty("measuredModel", chat.measuredModel());
+            root.addProperty("scale", chat.scale());
+        }
         root.addProperty("updatedAt", System.currentTimeMillis());
         root.add("participants", GSON.toJsonTree(participants));
         var items = new JsonArray();
-        history.forEach(item -> items.add(AgentInput.toJson(item)));
+        chat.history().forEach(items::add);
         root.add("history", items);
 
-        Path destination = file(id);
+        Path destination = file(id, ".json");
         Path temporary = Files.createTempFile(directory, "conversation-", ".tmp");
 
         try {
@@ -80,13 +102,15 @@ public final class ConversationStore {
     }
 
     public void clear(String id) throws IOException {
-        Files.deleteIfExists(file(id));
+        Files.deleteIfExists(file(id, ".jsonl"));
+        Files.deleteIfExists(file(id, ".json"));
     }
 
     public void clearAll() throws IOException {
+        if (!Files.exists(directory)) return;
         try (var stream = Files.list(directory)) {
             stream.filter(Files::isRegularFile)
-                    .filter(f -> f.endsWith(".json"))
+                    .filter(f -> f.getFileName().toString().matches("[a-f0-9-]{36}\\.jsonl?"))
                     .forEach(f -> {
                         try {
                             Files.deleteIfExists(f);
@@ -97,6 +121,6 @@ public final class ConversationStore {
         }
     }
 
-    public record Saved(String responseId, Map<String, String> participants, List<AgentInput.Text> history) {
+    record Saved(Map<String, String> participants, ChatContext chat) {
     }
 }

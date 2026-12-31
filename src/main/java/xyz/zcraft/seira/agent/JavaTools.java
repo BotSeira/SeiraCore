@@ -32,7 +32,7 @@ class JavaTools {
     private static final Gson GSON = new Gson();
 
     static void register(ToolRegistry registry, AgentConfig config, SkillRegistry skills,
-                         Supplier<ResponsesClient.ModelSelection> selection) {
+                         Supplier<ChatCompletionsClient.ModelSelection> selection) {
         registerSkillTools(registry, skills);
         registerImageTools(registry, config, selection);
         registerGroupTools(registry);
@@ -452,7 +452,7 @@ class JavaTools {
     }
 
     private static void registerImageTools(ToolRegistry registry, AgentConfig config,
-                                           Supplier<ResponsesClient.ModelSelection> selection) {
+                                           Supplier<ChatCompletionsClient.ModelSelection> selection) {
         var imageUrls = ToolSchema.array(ToolSchema.string()).minItems(1)
                 .description("按提示词顺序传入一张或多张图片的 HTTP(S) URL，可直接使用消息中 attachments 的 url。");
         var imageUrl = ToolSchema.string().description("单张图片的 HTTP(S) URL，与 image_urls 二选一。");

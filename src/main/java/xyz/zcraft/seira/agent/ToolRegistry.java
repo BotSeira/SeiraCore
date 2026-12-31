@@ -52,12 +52,13 @@ public final class ToolRegistry implements AutoCloseable {
 
         snapshot.values().forEach(tool -> {
             var spec = new JsonObject();
-            spec.addProperty("type", "function");
+            var wrapper = new JsonObject();
+            wrapper.addProperty("type", "function");
             spec.addProperty("name", tool.name());
             spec.addProperty("description", tool.description());
-            spec.addProperty("strict", false);
             spec.add("parameters", tool.parameters());
-            result.add(spec);
+            wrapper.add("function", spec);
+            result.add(wrapper);
         });
 
         return result;
@@ -148,9 +149,8 @@ public final class ToolRegistry implements AutoCloseable {
         return Collections.unmodifiableMap(result);
     }
 
-    AgentInput.ToolResult execute(ResponsesClient.OutputItem item, Map<String, Tool> snapshot,
+    AgentInput.ToolResult execute(ChatCompletionsClient.ToolCall call, Map<String, Tool> snapshot,
                                   ToolContext toolContext, UUID sessionUuid) {
-        var call = item.call();
         AgentInput.ToolResult result;
         long started = System.nanoTime();
         Future<AgentInput.ToolResult> task = null;
@@ -158,7 +158,7 @@ public final class ToolRegistry implements AutoCloseable {
         final UUID uuid = UUID.randomUUID();
 
         try {
-            requestLogger.debug("SESSION {} TOOL_CALL {} BODY {}", sessionUuid, uuid, item.payload());
+            requestLogger.debug("SESSION {} TOOL_CALL {} BODY {}", sessionUuid, uuid, call);
             agentLogger.debug("Session {} calling tool {}", sessionUuid, uuid);
 
             String name = call.name();
@@ -166,7 +166,7 @@ public final class ToolRegistry implements AutoCloseable {
             if (tool == null || !permits(tool, toolContext))
                 throw new IllegalArgumentException("Tool not found or not permitted.");
 
-            JsonObject arguments = JsonParser.parseString(call.arguments().getAsString()).getAsJsonObject();
+            JsonObject arguments = JsonParser.parseString(call.arguments()).getAsJsonObject();
             ToolArguments.validate(tool.parameters(), arguments);
 
             if (tool.requiresConfirmation() && !confirm(tool, arguments, toolContext)) {

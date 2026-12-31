@@ -1,11 +1,12 @@
 package xyz.zcraft.seira.agent;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import xyz.zcraft.seira.bot.data.Attachment;
 import xyz.zcraft.seira.bot.data.msg.PendingMessage;
 import xyz.zcraft.seira.command.reply.ReplyFactory;
-import xyz.zcraft.seira.config.AgentConfig;
 import xyz.zcraft.seira.db.UserDataStore;
 
 import java.io.IOException;
@@ -20,25 +21,26 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.*;
+import java.util.function.Consumer;
+import java.util.function.LongFunction;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 public final class AgentEngine implements AutoCloseable {
     private static final Logger LOG = LogManager.getLogger(AgentEngine.class);
     private static final Logger requestLogger = LogManager.getLogger("AgentRequestsLogger");
     private static final Logger agentLogger = LogManager.getLogger("AgentLogger");
-    private static final int MAX_HISTORY = 32;
     private final Map<String, Session> sessions = new HashMap<>();
     private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
-    private final ResponsesClient client;
+    private final ChatCompletionsClient client;
     private final ToolRegistry tools;
     private final Supplier<String> instructions;
     private final ConversationStore store;
     private final Predicate<String> allowed;
-    private final AgentConfig config;
     private boolean closed;
 
     public AgentEngine(
-            AgentConfig config, ResponsesClient client, ToolRegistry tools,
+            ChatCompletionsClient client, ToolRegistry tools,
             Supplier<String> instructions, ConversationStore store, Predicate<String> allowed
     ) {
         this.client = Objects.requireNonNull(client);
@@ -46,7 +48,6 @@ public final class AgentEngine implements AutoCloseable {
         this.instructions = Objects.requireNonNull(instructions);
         this.store = Objects.requireNonNull(store);
         this.allowed = Objects.requireNonNull(allowed);
-        this.config = Objects.requireNonNull(config);
     }
 
     static String renderMentions(String text, Map<String, String> participants, LongFunction<Optional<String>> findGroupMember) {
@@ -117,15 +118,6 @@ public final class AgentEngine implements AutoCloseable {
                 List.copyOf(users), message.attachments());
     }
 
-    static List<AgentInput> rebuildInput(List<AgentInput.History> history, List<AgentInput> transcript,
-                                         List<AgentInput> pending) {
-        var rebuilt = new ArrayList<AgentInput>(history);
-        rebuilt.add(new AgentInput.Text("user", "[会话恢复：较早历史仅保留文字，旧图片可能不可用。以下当前任务的工具调用与结果已执行，请继续处理，不要重复执行已完成的操作。]"));
-        rebuilt.addAll(transcript);
-        rebuilt.addAll(pending);
-        return rebuilt;
-    }
-
     public synchronized void accept(String conversationId, Message message) {
         if (closed) throw new IllegalStateException("Agent is closed");
 
@@ -145,13 +137,8 @@ public final class AgentEngine implements AutoCloseable {
 
             try {
                 var saved = store.load(id);
-                loaded.previousId = saved.responseId();
                 loaded.participants.putAll(saved.participants());
-                loaded.history.addAll(saved.history());
-
-                while (loaded.history.size() > MAX_HISTORY) {
-                    loaded.history.removeFirst();
-                }
+                loaded.context = saved.chat();
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -218,6 +205,7 @@ public final class AgentEngine implements AutoCloseable {
     }
 
     public synchronized boolean resetAll() {
+        if (sessions.values().stream().anyMatch(session -> session.running)) return false;
         try {
             store.clearAll();
         } catch (IOException e) {
@@ -228,22 +216,93 @@ public final class AgentEngine implements AutoCloseable {
         return true;
     }
 
+    String contextReport(String id, String user) {
+        ChatContext chat;
+        ToolRegistry.ToolContext context;
+        int queued;
+        boolean running;
+        synchronized (this) {
+            var session = session(id);
+            chat = session.context;
+            queued = session.inbox.size();
+            running = session.running;
+            context = new ToolRegistry.ToolContext(id, Set.of(user), session.participants, session.names, ignored -> {
+            });
+        }
+        var model = client.selection();
+        var usage = chat.usage(instructions.get(), ToolRegistry.definitions(tools.snapshot(context)), model.models().chat());
+        return """
+                本群 AI 上下文（已保存，按当前权限估算）
+                系统提示：%,d
+                工具定义：%,d
+                历史摘要：%,d
+                近期消息：%,d
+                工具结果：%,d
+                合计：%,d / %,d tokens（%.1f%%）
+                自动压缩：%s
+                累计压缩：%d 次
+                排队消息：%d 条%s""".formatted(
+                usage.adjusted(usage.system()), usage.adjusted(usage.tools()), usage.adjusted(usage.summary()),
+                usage.adjusted(usage.messages()), usage.adjusted(usage.results()), usage.total(), model.context().windowTokens(),
+                100.0 * usage.total() / model.context().windowTokens(),
+                model.context().autoCompact() ? "%,d tokens".formatted(model.threshold()) : "关闭",
+                chat.compactions(), queued, running ? "（任务进行中）" : "");
+    }
+
+    String compact(String id) throws InterruptedException {
+        Session session;
+        synchronized (this) {
+            if (closed || !allowed.test(id)) return "本群 AI 对话未启用喵。";
+            session = session(id);
+            if (session.running) return "请等待本群当前任务结束后再压缩喵。";
+            if (session.context.history().isEmpty()) return "本群暂无可压缩的对话喵。";
+            session.running = true;
+        }
+        try {
+            var model = client.selection();
+            var chat = session.context.copy();
+            var uuid = UUID.randomUUID();
+            var usage = chat.usage("", new JsonArray(), model.models().chat());
+            boolean changed = chat.compact(model, usage, ChatContext.Trigger.MANUAL, chat.history().size(), Set.of(),
+                    (system, source) -> client.summarize(model, system, source, uuid));
+            if (!changed) return "本群暂无可压缩的对话喵。";
+            if (!allowed.test(id)) return "本群 AI 对话已关闭，未保存压缩结果喵。";
+            store.save(id, session.participants, chat, List.of());
+            session.context = chat;
+            return "已压缩本群上下文，保留了 " + chat.history().size() + " 条近期消息喵。";
+        } catch (IOException | RuntimeException error) {
+            LOG.warn("Manual compaction failed for {}", id, error);
+            return "本次压缩失败，已保留原有上下文喵。";
+        } finally {
+            finish(id, session);
+        }
+    }
+
+    private synchronized void finish(String id, Session session) {
+        session.running = false;
+        session.lastUsed = System.currentTimeMillis();
+        if (!closed && session.inbox.stream().anyMatch(item -> item.reply() != null)) {
+            session.running = true;
+            workers.execute(() -> run(id, session));
+        }
+    }
+
     private void run(String id, Session session) {
         LOG.info("Running session in conversation: {}", id);
         var input = new ArrayList<AgentInput>();
         Consumer<PendingMessage> reply = ignored -> {
         };
         int rounds = 0;
-        boolean recovered = false;
-        var transcript = new ArrayList<AgentInput>();
-        var baseHistory = new ArrayList<>(session.history);
-        var executed = new HashMap<String, AgentInput.ToolResult>();
+        var chat = session.context.copy();
+        var turn = new ArrayList<JsonObject>();
+        Set<JsonObject> pinned = Collections.newSetFromMap(new IdentityHashMap<>());
+        var executed = new HashMap<ChatCompletionsClient.ToolCall, AgentInput.ToolResult>();
         Set<String> authors = new HashSet<>();
 
         final UUID sessionUuid = UUID.randomUUID();
         agentLogger.debug("Running session with id {} {}", id, sessionUuid);
-        requestLogger.debug("SESSION {} previousId={} historySize={} inboxSize={}",
-                sessionUuid, session.previousId, session.history.size(), session.inbox.size());
+        requestLogger.debug("SESSION {} historySize={} inboxSize={}",
+                sessionUuid, chat.history().size(), session.inbox.size());
         try {
             while (!Thread.currentThread().isInterrupted()) {
                 synchronized (this) {
@@ -281,113 +340,88 @@ public final class AgentEngine implements AutoCloseable {
                 var snapshot = tools.snapshot(context);
                 Consumer<PendingMessage> destination = reply;
 
-                store.clear(id);
+                var model = client.selection();
+                int start = chat.history().size();
+                boolean hasResults = input.getFirst() instanceof AgentInput.ToolResult;
+                AgentInput.append(chat.history(), input);
+                input.clear();
+                var added = chat.history().subList(start, chat.history().size());
+                turn.addAll(added);
+                for (var item : added) {
+                    if ("user".equals(item.get("role").getAsString()) && !ChatContext.toolImages(item))
+                        pinned.add(item);
+                }
+                int unread = added.size() + (hasResults ? 1 : 0);
+                chat.trimResults(model.context().maxToolResultTokens());
 
                 var delivered = new AtomicBoolean();
                 Consumer<String> listener = text -> {
                     delivered.set(true);
                     destination.accept(PendingMessage.ofMarkdownRaw(renderMentions(text, participantsSnapshot, uid -> UserDataStore.findGroupOpenIdByUid(id, uid))));
                 };
-                ResponsesClient.Response response;
-                List<AgentInput> requestInput = input;
-                String previousId = (session.localContext || !config.usePreviousResponseId()) ? null : session.previousId;
-                if (session.localContext) {
-                    requestInput = rebuildInput(baseHistory, transcript, input);
-                } else if (previousId == null) {
-                    requestInput = new ArrayList<>(baseHistory);
-                    requestInput.addAll(transcript);
-                    requestInput.addAll(input);
-                }
-                boolean retriedWithoutImages = false;
+                var definitions = ToolRegistry.definitions(snapshot);
+                String prompt = instructions.get();
+                ChatContext.Summarizer summarize = (system, source) -> client.summarize(model, system, source, sessionUuid);
+                String name = model.models().chat();
+                chat.compact(model, chat.usage(prompt, definitions, name), ChatContext.Trigger.AUTO,
+                        chat.history().size() - unread, pinned, summarize);
+                ChatCompletionsClient.Response response;
+                int retries = 0;
+                int resultLimit = model.context().maxToolResultTokens();
                 while (true) {
+                    if (!allowed.test(id)) throw new CancellationException("Conversation disabled");
+                    var usage = chat.usage(prompt, definitions, name);
                     try {
-                        response = client.create(previousId, instructions.get(), requestInput, snapshot, listener, sessionUuid);
+                        response = client.create(model, prompt, chat.messages(), definitions, listener, sessionUuid);
+                        chat.calibrate(name, usage, response.promptTokens());
                         break;
                     } catch (IOException error) {
-                        agentLogger.error("Session {} error creating response", sessionUuid, error);
-                        boolean missing = error instanceof ResponsesClient.ResponseException failure
-                                && failure.previousResponseMissing();
-                        if (missing) session.localContext = true;
                         if (delivered.get() || !allowed.test(id) || Thread.currentThread().isInterrupted()) throw error;
-
-                        if (error instanceof HttpTimeoutException && !retriedWithoutImages) {
-                            var unavailable = new HashMap<String, AgentInput.ToolResult>();
-                            for (AgentInput item : requestInput) {
-                                if (item instanceof AgentInput.ToolResult result && !result.images().isEmpty()) {
-                                    unavailable.put(result.callId(), result.imageTimedOut());
-                                }
-                            }
-                            if (!unavailable.isEmpty()) {
-                                UnaryOperator<AgentInput> omitImages = item -> item instanceof AgentInput.ToolResult result
-                                        ? unavailable.getOrDefault(result.callId(), result) : item;
-                                input.replaceAll(omitImages);
-                                transcript.replaceAll(omitImages);
-                                if (requestInput != input) requestInput.replaceAll(omitImages);
-                                executed.putAll(unavailable);
-                                retriedWithoutImages = true;
-                                agentLogger.warn("Session {} retrying without timed-out tool images for {}", sessionUuid, id);
+                        if (error instanceof ChatCompletionsClient.ResponseException failure && failure.contextExceeded()
+                                && retries < model.context().overflowRetries()) {
+                            retries++;
+                            resultLimit = Math.max(64, resultLimit / 2);
+                            chat.trimResults(resultLimit);
+                            if (chat.compact(model, usage, ChatContext.Trigger.OVERFLOW, chat.history().size() - unread,
+                                    pinned, summarize) || chat.usage(prompt, definitions, name).raw() < usage.raw())
                                 continue;
-                            }
                         }
-
-                        String detail = error.getMessage();
-                        boolean expiredImage = detail != null && detail.contains("422")
-                                && detail.contains("Failed to fetch media from URL") && detail.contains("image_url");
-                        if (recovered || session.previousId == null || (!missing && !expiredImage)) throw error;
-                        recovered = true;
-                        session.previousId = null;
-                        previousId = null;
-                        requestInput = rebuildInput(baseHistory, transcript, input);
-                        agentLogger.warn("Session {} rebuilding missing or expired response chain for {}", sessionUuid, id);
+                        if ((error instanceof HttpTimeoutException || error.getMessage() != null
+                                && error.getMessage().contains("Failed to fetch media from URL")) && chat.omitImages()) {
+                            agentLogger.warn("Session {} retrying without unavailable images", sessionUuid);
+                            continue;
+                        }
+                        throw error;
                     }
                 }
-                transcript.addAll(input);
-                for (var item : input) {
-                    if (item instanceof AgentInput.UserMessage message) {
-                        session.history.add(new AgentInput.UserHistory(message));
-                    } else if (item instanceof AgentInput.Text text) {
-                        session.history.add(text);
+                var assistant = response.message();
+                turn.add(assistant);
+                chat.history().add(assistant);
+                for (var call : response.calls()) {
+                    if (Thread.currentThread().isInterrupted() || !allowed.test(id)) {
+                        throw new CancellationException("Conversation stopped");
                     }
-                }
-                for (var item : response.output()) {
-                    if (item.replayable()) transcript.add(item);
-                    if (item.history() != null) session.history.add(item.history());
-                }
-                while (session.history.size() > MAX_HISTORY) session.history.removeFirst();
-
-                agentLogger.info("Session {} ended for {}", sessionUuid, id);
-                agentLogger.info("Updated response id for {} : {} -> {}", id, session.previousId, response.id());
-                session.previousId = response.id();
-
-                input.clear();
-                var callIds = new HashSet<String>();
-                for (var item : response.output()) {
-                    var call = item.call();
-                    if (call != null && callIds.add(call.id())) {
-                        if (Thread.currentThread().isInterrupted() || !allowed.test(id)) {
-                            throw new CancellationException("Conversation stopped");
-                        }
-                        var result = executed.get(call.id());
-                        if (result == null) {
-                            result = tools.execute(item, snapshot, context, sessionUuid);
-                            executed.put(call.id(), result);
-                        }
-                        input.add(result);
+                    var result = executed.get(call);
+                    if (result == null) {
+                        result = tools.execute(call, snapshot, context, sessionUuid);
+                        executed.put(call, result);
                     }
+                    input.add(result);
                 }
 
                 if (input.isEmpty()) {
-                    store.save(id, session.previousId, session.participants, session.history);
+                    chat.history().replaceAll(ChatContext::archivalMessage);
+                    store.save(id, participantsSnapshot, chat, turn);
+                    session.context = chat;
+                    chat = chat.copy();
+                    turn.clear();
+                    pinned.clear();
                     rounds = 0;
-                    recovered = false;
-                    transcript.clear();
-                    baseHistory = new ArrayList<>(session.history);
                     executed.clear();
                     authors.clear();
                 }
             }
         } catch (Exception error) {
-            session.previousId = null;
             agentLogger.error("Agent conversation failed: {} {}", id, sessionUuid, error);
             LOG.warn("Agent conversation failed: {}", id, error);
 
@@ -396,15 +430,7 @@ public final class AgentEngine implements AutoCloseable {
             } catch (RuntimeException ignored) {
             }
         } finally {
-            synchronized (this) {
-                session.running = false;
-                session.lastUsed = System.currentTimeMillis();
-
-                if (!closed && session.inbox.stream().anyMatch(item -> item.reply() != null)) {
-                    session.running = true;
-                    workers.execute(() -> run(id, session));
-                }
-            }
+            finish(id, session);
         }
     }
 
@@ -437,7 +463,7 @@ public final class AgentEngine implements AutoCloseable {
     }
 
     private static final class Session {
-        final ArrayDeque<AgentInput.History> history = new ArrayDeque<>();
+        volatile ChatContext context;
         final ArrayDeque<InboxItem> inbox = new ArrayDeque<>();
         /**
          * Map of participant's open id and alias.
@@ -449,8 +475,6 @@ public final class AgentEngine implements AutoCloseable {
         final Map<String, String> names = new HashMap<>();
         final Set<String> received = new LinkedHashSet<>();
         boolean running;
-        boolean localContext;
         long lastUsed = System.currentTimeMillis();
-        String previousId;
     }
 }

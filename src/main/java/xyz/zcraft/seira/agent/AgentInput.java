@@ -1,6 +1,9 @@
 package xyz.zcraft.seira.agent;
 
-import com.google.gson.*;
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import xyz.zcraft.seira.bot.data.Attachment;
 
 import java.util.List;
@@ -10,50 +13,49 @@ interface AgentInput {
     int MAX_HISTORY_TEXT_LENGTH = 8192;
     String OMITTED_HISTORY_IMAGE = "[历史图片已省略]";
 
-    static JsonArray requestItems(List<AgentInput> input) {
-        var items = new JsonArray();
+    static JsonObject message(String role, String content) {
+        var item = new JsonObject();
+        item.addProperty("role", role);
+        item.addProperty("content", content);
+        return item;
+    }
+
+    static void append(List<JsonObject> items, List<AgentInput> input) {
         var images = new JsonArray();
         for (AgentInput item : input) {
             if (!(item instanceof ToolResult) && !images.isEmpty()) {
                 items.add(Codec.imageMessage(images));
                 images = new JsonArray();
             }
-            items.add(toJson(item));
-            if (item instanceof ToolResult result && !result.images().isEmpty()) {
-                images.add(Codec.inputText("工具调用 " + result.callId() + " 返回的图片："));
-                for (String url : result.images()) {
-                    images.add(Codec.inputImage(url));
+            switch (item) {
+                case Text(var role, var content) -> items.add(message(role, content));
+                case UserMessage user -> items.add(Codec.userMessage(user));
+                case ToolResult result -> {
+                    var tool = message("tool", result.output().toString());
+                    tool.addProperty("tool_call_id", result.callId());
+                    items.add(tool);
+                    if (!result.images().isEmpty()) {
+                        images.add(Codec.inputText("工具调用 " + result.callId() + " 返回的图片："));
+                        for (String url : result.images()) images.add(Codec.inputImage(url));
+                    }
                 }
+                default -> throw new AssertionError();
             }
         }
         if (!images.isEmpty()) items.add(Codec.imageMessage(images));
-        return items;
     }
 
-    static JsonObject toJson(AgentInput input) {
-        return switch (input) {
-            case Text(var role, var content) -> Codec.message(role, content);
-            case UserHistory(var message) -> Codec.userHistory(message);
-            case UserMessage message -> Codec.userMessage(message);
-            case ToolResult(var callId, var output, _) -> {
-                var item = new JsonObject();
-                item.addProperty("type", "function_call_output");
-                item.addProperty("call_id", callId);
-                item.addProperty("output", output.toString());
-                yield item;
-            }
-            case ResponsesClient.OutputItem item -> item.payload();
-            default -> throw new AssertionError();
-        };
+    static JsonObject withoutImages(JsonObject item) {
+        if (!item.get("content").isJsonArray()) return item;
+        var text = new StringBuilder();
+        for (var part : item.getAsJsonArray("content")) {
+            var value = part.getAsJsonObject();
+            text.append(value.has("text") ? value.get("text").getAsString() : OMITTED_HISTORY_IMAGE).append('\n');
+        }
+        return message("user", text.toString());
     }
 
-    interface History extends AgentInput {
-    }
-
-    record Text(String role, String content) implements History {
-    }
-
-    record UserHistory(UserMessage message) implements History {
+    record Text(String role, String content) implements AgentInput {
     }
 
     record UserMessage(String id, String name, String nick, String time, String quote, String text,
@@ -73,10 +75,6 @@ interface AgentInput {
         ToolResult(String callId, JsonElement output) {
             this(callId, output, List.of());
         }
-
-        ToolResult imageTimedOut() {
-            return new ToolResult(callId, new JsonPrimitive("图片加载超时，无法读取。"));
-        }
     }
 
     final class Codec {
@@ -84,13 +82,6 @@ interface AgentInput {
         private static final String MISSING_IMAGE = "[图片附件已不可用，请向用户说明，不能猜测图片内容]";
 
         private Codec() {
-        }
-
-        private static JsonObject message(String role, String content) {
-            var item = new JsonObject();
-            item.addProperty("role", role);
-            item.addProperty("content", content);
-            return item;
         }
 
         private static JsonObject userMessage(UserMessage message) {
@@ -120,21 +111,11 @@ interface AgentInput {
 
         private static JsonObject inputImage(String url) {
             var image = new JsonObject();
-            image.addProperty("type", "input_image");
-            image.addProperty("image_url", url);
-            image.addProperty("detail", "auto");
+            image.addProperty("type", "image_url");
+            var source = new JsonObject();
+            source.addProperty("url", url);
+            image.add("image_url", source);
             return image;
-        }
-
-        private static JsonObject userHistory(UserMessage message) {
-            var content = new StringBuilder(metadataText(message));
-            if (!message.attachments().isEmpty()) {
-                content.append('\n');
-                for (Attachment attachment : message.images()) {
-                    content.append(attachment.url() == null ? MISSING_IMAGE : OMITTED_HISTORY_IMAGE).append('\n');
-                }
-            }
-            return message("user", content.substring(0, Math.min(content.length(), MAX_HISTORY_TEXT_LENGTH)));
         }
 
         private static String metadataText(UserMessage message) {
@@ -161,7 +142,7 @@ interface AgentInput {
 
         private static JsonObject inputText(String text) {
             var part = new JsonObject();
-            part.addProperty("type", "input_text");
+            part.addProperty("type", "text");
             part.addProperty("text", text);
             return part;
         }

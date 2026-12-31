@@ -24,7 +24,7 @@ final class ImageTool {
     private static final Pattern DATA_IMAGE_BASE64 = Pattern.compile("data:image/[^;\\s)\"']+;base64,[A-Za-z0-9+/=_-]+");
     private static final String OMITTED_BASE64 = "[base64 image omitted]";
 
-    static JsonElement execute(AgentConfig config, ResponsesClient.ModelSelection selection, boolean edit,
+    static JsonElement execute(AgentConfig config, ChatCompletionsClient.ModelSelection selection, boolean edit,
                                JsonObject args, ToolRegistry.ToolContext context,
                                Function<byte[], String> uploadImage) throws IOException, InterruptedException {
         String model = edit ? selection.models().edit() : selection.models().image();

@@ -34,7 +34,7 @@ public final class AgentChatHandler implements AutoCloseable {
     private final AgentConfig settings;
     private final ToolRegistry tools;
     private final SkillRegistry skills = new SkillRegistry(Path.of("data", "agent-skills"));
-    private final ResponsesClient client;
+    private final ChatCompletionsClient client;
     private final AgentEngine engine;
     private final Function<String, GroupBotState> botStateGetter;
     private final Set<String> consented = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -53,12 +53,11 @@ public final class AgentChatHandler implements AutoCloseable {
             settings = conf;
 
             if (settings.enabled()) {
-                client = new ResponsesClient(settings);
+                client = new ChatCompletionsClient(settings);
                 JavaTools.register(tools, settings, skills, client::selection);
                 ServiceToolDefinitions.register(new ServiceTools(tools, ostella, asteroid, osuToken));
                 reloadResources();
                 engine = new AgentEngine(
-                        settings,
                         client,
                         tools,
                         () -> prompt,
@@ -254,7 +253,7 @@ public final class AgentChatHandler implements AutoCloseable {
         }
 
         if (!ctx.hasAdmin() && !administrator.test(ctx.senderUserId())) {
-            ctx.sendReply(at(ctx) + "此操作需要机器人管理员权限喵。");
+            ctx.sendReply(at(ctx) + "此操作需要群管理员或机器人管理员权限喵。");
             return;
         }
 
@@ -325,6 +324,14 @@ public final class AgentChatHandler implements AutoCloseable {
                     }
                     return;
                 }
+                case "context", "compact" -> {
+                    if (ctx.argumentCount() == 1) {
+                        String message = action.equals("context") ? engine.contextReport(ctx.groupId(), ctx.senderUserId())
+                                : engine.compact(ctx.groupId());
+                        ctx.sendReply(at(ctx) + message);
+                        return;
+                    }
+                }
                 case "reset" -> {
                     if (ctx.argumentCount() == 2 && "all".equalsIgnoreCase(ctx.argument(1))) {
                         if (administrator.test(ctx.senderUserId())) {
@@ -358,7 +365,7 @@ public final class AgentChatHandler implements AutoCloseable {
                 }
             }
 
-            ctx.sendReply(at(ctx) + "用法：/ai status|on|off|grant|revoke|reset|reload，或 /ai confirm|deny TOKEN");
+            ctx.sendReply(at(ctx) + "用法：/ai status|on|off|grant|revoke|context|compact|reset|reload，或 /ai confirm|deny TOKEN");
         } catch (Exception e) {
             org.apache.logging.log4j.LogManager.getLogger(AgentChatHandler.class).error("Agent management failed", e);
             ctx.sendReply(at(ctx) + "指令处理失败了喵。\n> " + e.getMessage());

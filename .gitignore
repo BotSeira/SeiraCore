@@ -45,3 +45,5 @@ build/
 /data/
 /config.yml
 /.idea/
+/agent-prompt.md
+/agent-tools.yml
