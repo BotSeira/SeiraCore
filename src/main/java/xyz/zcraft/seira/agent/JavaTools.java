@@ -12,9 +12,12 @@ import xyz.zcraft.seira.db.UserDataStore;
 import xyz.zcraft.seira.util.RconClient;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.URI;
@@ -30,6 +33,21 @@ import java.util.regex.Pattern;
 
 class JavaTools {
     private static final Gson GSON = new Gson();
+
+    private static String optionalString(JsonObject args, String key, String defaultValue) {
+        if (!args.has(key) || args.get(key).isJsonNull()) {
+            return defaultValue;
+        }
+        String value = args.get(key).getAsString();
+        return value.isBlank() ? defaultValue : value;
+    }
+
+    private static int optionalInt(JsonObject args, String key, int defaultValue) {
+        if (!args.has(key) || args.get(key).isJsonNull()) {
+            return defaultValue;
+        }
+        return args.get(key).getAsInt();
+    }
 
     static void register(ToolRegistry registry, AgentConfig config, SkillRegistry skills,
                          Supplier<ChatCompletionsClient.ModelSelection> selection) {
@@ -147,7 +165,7 @@ class JavaTools {
                     }
 
                     final String url = args.get("url").getAsString();
-                    final String filename = args.get("filename").getAsString();
+                    final String filename = optionalString(args, "filename", null);
 
                     registry.getExecutor().submit(() -> {
                         context.notice().accept(PendingMessage.ofMarkdownRaw("> 正在上传附件..."));
@@ -187,7 +205,7 @@ class JavaTools {
                         for (JsonElement file : files) {
                             final JsonObject fileObj = file.getAsJsonObject();
                             final String url = fileObj.get("url").getAsString();
-                            final String filename = fileObj.get("filename").getAsString();
+                            final String filename = optionalString(fileObj, "filename", null);
                             final FileInfo uploadedFile = registry.getFileUploader().upload(context.conversationId(), url, filename);
                             context.notice().accept(PendingMessage.ofUploadedFile(uploadedFile, url));
                         }
@@ -315,7 +333,10 @@ class JavaTools {
                             .map(Map.Entry::getKey)
                             .findFirst()
                             .orElseThrow(IllegalArgumentException::new);
-                    final String muteExpireAt = args.get("mute_expire_at").getAsString();
+                    final String muteExpireAt = optionalString(args, "mute_expire_at", "");
+                    if (!"del".equals(op) && muteExpireAt.isEmpty()) {
+                        throw new IllegalArgumentException("mute_expire_at is required when op is " + op);
+                    }
 
                     QQApi.setGroupMute(registry.getTokenManager().getToken(), groupId, List.of(new SetMemberMuteState(op, openId, muteExpireAt)));
 
@@ -372,8 +393,8 @@ class JavaTools {
                         throw new IllegalArgumentException("Group context is required");
                     }
 
-                    final String cursor = args.get("cursor").getAsString();
-                    final int limit = args.get("limit").getAsInt();
+                    final String cursor = optionalString(args, "cursor", "");
+                    final int limit = optionalInt(args, "limit", 10);
 
                     return QQApi.getGroupAnnouncements(registry.getTokenManager().getToken(), groupId, cursor, limit);
                 })
@@ -531,6 +552,73 @@ class JavaTools {
 
                     var uploadedImage = registry.getCosService().uploadImage(out.toByteArray());
                     return GSON.toJsonTree(Map.of("success", true, "result", uploadedImage));
+                })
+        );
+
+        registry.register(new ToolRegistry.Tool(
+                "inspect_image_size",
+                "获取指定 HTTP(S) 图片的真实像素尺寸（宽、高、格式），并返回适配 QQ Markdown（最大宽 350px）的建议插图尺寸，避免插图比例变形或发送失败。",
+                ToolSchema.object()
+                        .property("url", ToolSchema.string().description("可访问的图片 HTTP(S) URL"))
+                        .required("url")
+                        .additionalProperties(false)
+                        .toJson(),
+                Set.of(),
+                Duration.ofSeconds(15),
+                (args, context) -> {
+                    String rawUrl = args.get("url").getAsString();
+                    URI uri = URI.create(rawUrl);
+                    if (uri.getHost() == null || uri.getUserInfo() != null
+                            || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
+                        throw new IllegalArgumentException("An HTTP(S) image URL is required");
+                    }
+
+                    Duration timeout = Duration.ofSeconds(12);
+                    HttpRequest request = HttpRequest.newBuilder(uri).timeout(timeout).GET().build();
+                    try (HttpClient client = HttpClient.newBuilder()
+                            .followRedirects(HttpClient.Redirect.NORMAL)
+                            .connectTimeout(timeout)
+                            .build()) {
+                        HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                        if (response.statusCode() / 100 != 2) {
+                            response.body().close();
+                            return GSON.toJsonTree(Map.of("success", false, "error", "HTTP status " + response.statusCode()));
+                        }
+                        try (InputStream body = response.body();
+                             ImageInputStream input = ImageIO.createImageInputStream(body)) {
+                            if (input == null) {
+                                return GSON.toJsonTree(Map.of("success", false, "error", "无法读取图片流"));
+                            }
+                            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+                            if (!readers.hasNext()) {
+                                return GSON.toJsonTree(Map.of("success", false, "error", "不支持的图片格式"));
+                            }
+                            ImageReader reader = readers.next();
+                            try {
+                                reader.setInput(input, true, true);
+                                int width = reader.getWidth(0);
+                                int height = reader.getHeight(0);
+                                String format = reader.getFormatName();
+                                int displayWidth = Math.min(width, 350);
+                                int displayHeight = width > 350
+                                        ? Math.max(1, (int) Math.round(height * 350.0 / width))
+                                        : height;
+                                String markdown = "![image #" + displayWidth + "px #" + displayHeight + "px](" + uri + ")";
+                                return GSON.toJsonTree(Map.of(
+                                        "success", true,
+                                        "url", uri.toString(),
+                                        "width", width,
+                                        "height", height,
+                                        "format", format,
+                                        "display_width", displayWidth,
+                                        "display_height", displayHeight,
+                                        "markdown", markdown
+                                ));
+                            } finally {
+                                reader.dispose();
+                            }
+                        }
+                    }
                 })
         );
     }

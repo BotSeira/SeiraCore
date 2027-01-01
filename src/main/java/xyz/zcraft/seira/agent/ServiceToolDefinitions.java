@@ -93,13 +93,22 @@ final class ServiceToolDefinitions {
 
         service.declare("ostella", "/beatmapsets/search",
                 "ostella_get_beatmapsets_search",
-                "搜索谱面集\n使用指定关键字搜索谱面集。\n关键字支持 `普通关键词` `字段 操作符 值` `字段=\"带空格的文本\"`。\n字段可以直接组合，普通文本和字段搜索可以混用，多个条件基本上按 AND 理解。\n支持的比较操作符：= : < > <= >=。\n常用字段：\n- 文本: artist title source creator difficulty\n- 谱面属性: stars(star) ar od cs hp bpm length\n- 物件数量: circles sliders\n- 其他: favourites featured_artist status tag\n- 日期: created(submitted) updated ranked\n示例:\n- Camellia source=\"osu!\" title=\"Exit This Earth's Atomosphere\"\n- artist=\"Camellia\" creator=Sotarks length<180 \n- stars>=5 ar>=9 cs<=4 od>8 hp=6 difficulty=\"Extra\"\n- bpm>=180 circles>300 sliders>=200\n- favourites>=1000 featured_artist=true\n- status=ranked updated>=2025-01\n- tag=\"reading skin\"", "GET",
+                "搜索谱面集\n使用指定关键字搜索谱面集。默认仅返回有排行榜的谱面（leaderboard）；如需包含未上架/坟场/WIP 谱面请将 status 设为 any 或对应状态。\n关键字支持 `普通关键词` `字段 操作符 值` `字段=\"带空格的文本\"`。\n字段可以直接组合，普通文本和字段搜索可以混用，多个条件基本上按 AND 理解。\n支持的比较操作符：= : < > <= >=。\n常用字段：\n- 文本: artist title source creator difficulty\n- 谱面属性: stars(star) ar od cs hp bpm length\n- 物件数量: circles sliders\n- 其他: favourites featured_artist status tag\n- 日期: created(submitted) updated ranked\n示例:\n- Camellia source=\"osu!\" title=\"Exit This Earth's Atomosphere\"\n- artist=\"Camellia\" creator=Sotarks length<180 \n- stars>=5 ar>=9 cs<=4 od>8 hp=6 difficulty=\"Extra\"\n- bpm>=180 circles>300 sliders>=200\n- favourites>=1000 featured_artist=true\n- status=ranked updated>=2025-01\n- tag=\"reading skin\"", "GET",
                 ToolSchema.object()
                         .property("q", ToolSchema.string()
                                 .description("搜索关键词"))
+                        .property("status", ToolSchema.string()
+                                .enumValues("any", "leaderboard", "ranked", "qualified", "loved", "pending", "wip", "graveyard")
+                                .description("谱面状态筛选，默认 leaderboard（含 Ranked/Approved/Qualified/Loved）；传 any 搜索全部状态（含未上架/坟场/WIP）"))
+                        .property("sort", ToolSchema.string()
+                                .enumValues("relevance_desc", "ranked_desc", "ranked_asc", "plays_desc", "plays_asc",
+                                        "favourites_desc", "favourites_asc", "rating_desc", "rating_asc",
+                                        "difficulty_desc", "difficulty_asc", "updated_desc", "updated_asc",
+                                        "title_desc", "title_asc", "artist_desc", "artist_asc")
+                                .description("排序方式，例如 plays_desc、favourites_desc、ranked_desc、updated_desc"))
                         .required("q")
                         .additionalProperties(false),
-                new String[]{}, new String[]{"q"}, false, false, false);
+                new String[]{}, new String[]{"q", "status", "sort"}, false, false, false);
 
         service.declareOstellaWithVerbosity("/beatmapsets/{beatmapsetId}",
                 "ostella_get_beatmapsets_by_beatmapsetId",
@@ -355,6 +364,26 @@ final class ServiceToolDefinitions {
                         .required("userId")
                         .additionalProperties(false),
                 new String[]{"userId"}, new String[]{}, false, false, false);
+
+        service.declare("ostella", "/users/{userId}/addpp",
+                "ostella_post_users_by_userId_addpp",
+                "模拟玩家新增成绩后的总 PP 与排名变化\n支持两种模式（二选一）：\n1) 指定 pp 和 count（如新增 3 个 400pp 成绩）；\n2) 指定 beatmapId 和可选 conditions（如在指定谱面打出 HDDT 98% 1miss），自动计算该成绩 PP 并重算玩家 BP 权重、总 PP 变化与预计新排名。不修改账号真实数据。", "POST",
+                ToolSchema.object()
+                        .property("userId", ToolSchema.integer()
+                                .description("osu! 用户 ID"))
+                        .property("body", ToolSchema.object()
+                                .property("pp", ToolSchema.number()
+                                        .description("模拟新增单条成绩的 PP（正数）；与 beatmapId 二选一"))
+                                .property("count", ToolSchema.integer()
+                                        .description("新增成绩条数（正整数）；按 pp 模拟时必填，按 beatmapId 模拟时省略或为 1"))
+                                .property("beatmapId", ToolSchema.integer()
+                                        .description("要模拟游玩的 osu!standard 谱面 ID；与 pp 二选一"))
+                                .property("conditions", ToolSchema.array(ToolSchema.string())
+                                        .description("按 beatmapId 模拟时的成绩条件，例如 [\"HDDT\",\"97.41%\",\"13miss\",\"18ok\",\"1200x\"]，缺省项自动补全"))
+                                .additionalProperties(false))
+                        .required("userId", "body")
+                        .additionalProperties(false),
+                new String[]{"userId"}, new String[]{}, true, false, false);
 
         service.declareOstellaWithVerbosity("/users/{userId}/scores/bestof",
                 "ostella_get_users_by_userId_scores_bestof",
@@ -667,5 +696,19 @@ final class ServiceToolDefinitions {
                         .required("q")
                         .additionalProperties(false),
                 new String[]{}, new String[]{"q"}, false, false, false);
+
+        service.declare("asteroid", "/render/html",
+                "asteroid_post_render_html",
+                "将自包含的 HTML/CSS/SVG/ECharts 代码在沙箱中渲染为 PNG 卡片图片并上传图床，返回图片 URL 与真实像素宽高（width/height）。\n沙箱屏蔽外部网络请求，仅允许内联资源、data URI 以及内置 ECharts（http://asteroid-assets/echarts.js）。使用前请先读取 html-visual-card Skill。", "POST",
+                ToolSchema.object()
+                        .property("body", ToolSchema.object()
+                                .property("html", ToolSchema.string()
+                                        .description("完整的 HTML 片段或文档，需自包含样式，不可依赖外网资源"))
+                                .property("width", ToolSchema.integer()
+                                        .description("卡片渲染宽度（像素），范围 240–1200，默认 600"))
+                                .required("html"))
+                        .required("body")
+                        .additionalProperties(false),
+                new String[]{}, new String[]{}, true, false, false);
     }
 }

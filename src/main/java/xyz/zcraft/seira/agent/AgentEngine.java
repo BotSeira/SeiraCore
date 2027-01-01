@@ -52,7 +52,7 @@ public final class AgentEngine implements AutoCloseable {
 
     static String renderMentions(String text, Map<String, String> participants, LongFunction<Optional<String>> findGroupMember) {
         String safe = text.replaceAll("(?is)<qqbot-at-user\\b[^>]*>", "");
-        var matcher = java.util.regex.Pattern.compile("\\[\\[(?:at:(u[0-9]+)|osuat:([0-9]+))]]").matcher(safe);
+        var matcher = java.util.regex.Pattern.compile("\\[\\[(?:at:(u?[0-9]+)|osuat:([0-9]+))]]").matcher(safe);
         StringBuilder output = new StringBuilder();
         Map<Long, Optional<String>> members = new HashMap<>();
 
@@ -71,8 +71,10 @@ public final class AgentEngine implements AutoCloseable {
                 openId = members.computeIfAbsent(uid, findGroupMember::apply).orElse(null);
                 fallback = ReplyFactory.cmd("/ux " + uidText, uidText);
             } else {
+                String rawAlias = matcher.group(1);
+                String alias = rawAlias.startsWith("u") ? rawAlias : "u" + rawAlias;
                 openId = participants.entrySet().stream()
-                        .filter(e -> e.getValue().equals(matcher.group(1)))
+                        .filter(e -> e.getValue().equals(alias))
                         .map(Map.Entry::getKey)
                         .findFirst()
                         .orElse(null);
