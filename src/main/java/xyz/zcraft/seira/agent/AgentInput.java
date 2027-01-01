@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import xyz.zcraft.seira.bot.data.Attachment;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -36,7 +37,10 @@ interface AgentInput {
                     items.add(tool);
                     if (!result.images().isEmpty()) {
                         images.add(Codec.inputText("工具调用 " + result.callId() + " 返回的图片："));
-                        for (String url : result.images()) images.add(Codec.inputImage(url));
+                        for (String url : result.images()) {
+                            String dataUrl = ImageCache.fetchDataUrl(url, null);
+                            images.add(dataUrl == null ? Codec.inputText(Codec.MISSING_IMAGE) : Codec.inputImage(dataUrl));
+                        }
                     }
                 }
                 default -> throw new AssertionError();
@@ -62,7 +66,7 @@ interface AgentInput {
                        List<User> users, List<Attachment> attachments) implements AgentInput {
         List<Attachment> images() {
             return attachments.stream()
-                    .filter(attachment -> attachment.contentType() != null && attachment.contentType()
+                    .filter(attachment -> attachment != null && attachment.contentType() != null && attachment.contentType()
                             .split(";", 2)[0].trim().toLowerCase(Locale.ROOT).startsWith("image/"))
                     .toList();
         }
@@ -87,15 +91,23 @@ interface AgentInput {
         private static JsonObject userMessage(UserMessage message) {
             String metadata = metadataText(message);
             var item = message("user", metadata);
-            if (message.attachments().isEmpty()) return item;
+            var images = message.images();
+            if (images.isEmpty()) return item;
 
             var content = new JsonArray();
             content.add(inputText(metadata));
-            for (Attachment attachment : message.images()) {
-                if (attachment.url() == null) {
+            var seen = new LinkedHashSet<String>();
+            for (Attachment attachment : images) {
+                if (attachment.url() == null || attachment.url().isBlank()) {
+                    content.add(inputText(MISSING_IMAGE));
+                    continue;
+                }
+                if (!seen.add(attachment.url().trim())) continue;
+                String dataUrl = ImageCache.fetchDataUrl(attachment.url(), attachment.contentType());
+                if (dataUrl == null) {
                     content.add(inputText(MISSING_IMAGE));
                 } else {
-                    content.add(inputImage(attachment.url()));
+                    content.add(inputImage(dataUrl));
                 }
             }
             item.add("content", content);
