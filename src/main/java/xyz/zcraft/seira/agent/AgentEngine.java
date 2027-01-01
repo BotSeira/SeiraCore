@@ -312,8 +312,8 @@ public final class AgentEngine implements AutoCloseable {
 
                     InboxItem entry;
                     while ((entry = session.inbox.poll()) != null) {
-                        if (entry instanceof CommandResult result) {
-                            input.add(result.text());
+                        if (entry instanceof CommandResult(AgentInput.Text text)) {
+                            input.add(text);
                             continue;
                         }
                         Message current = (Message) entry;
@@ -465,7 +465,6 @@ public final class AgentEngine implements AutoCloseable {
     }
 
     private static final class Session {
-        volatile ChatContext context;
         final ArrayDeque<InboxItem> inbox = new ArrayDeque<>();
         /**
          * Map of participant's open id and alias.
@@ -476,6 +475,7 @@ public final class AgentEngine implements AutoCloseable {
          */
         final Map<String, String> names = new HashMap<>();
         final Set<String> received = new LinkedHashSet<>();
+        volatile ChatContext context;
         boolean running;
         long lastUsed = System.currentTimeMillis();
     }

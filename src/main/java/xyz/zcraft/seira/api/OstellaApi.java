@@ -8,6 +8,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import xyz.zcraft.osu.model.*;
 import xyz.zcraft.osu.model.multiplayer.Room;
+import xyz.zcraft.osu.parser.data.replay.ReplayInfo;
 import xyz.zcraft.seira.Seira;
 import xyz.zcraft.seira.api.data.*;
 import xyz.zcraft.seira.bot.data.FileInfo;
@@ -162,9 +163,6 @@ public class OstellaApi {
         );
     }
 
-    public record PpCalculator(int id, String name, String description, String date, String commit) {
-    }
-
     public static Response<Base64Bytes> getUserInfoResponse(long uid) {
         return getBase64BytesResponse(
                 "/users/" + uid,
@@ -190,9 +188,13 @@ public class OstellaApi {
     }
 
     public static UserExtended getUserRaw(long uid) {
+        return getRaw("/users/" + uid, UserExtended.class, "用户信息");
+    }
+
+    private static <T> T getRaw(String path, Class<T> clazz, String name) {
         try {
             HttpRequest request = requestBuilder()
-                    .uri(URI.create(ENDPOINT + "/users/" + uid))
+                    .uri(URI.create(ENDPOINT + path))
                     .header("Accept", "application/json")
                     .GET()
                     .build();
@@ -200,41 +202,30 @@ public class OstellaApi {
             final HttpResponse<String> send = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
             if (send.statusCode() != 200) {
-                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取用户信息失败");
+                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取" + name + "失败");
             }
 
             final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
-            ApiUtil.ensureApiSuccess(r, "获取用户信息失败");
+            ApiUtil.ensureApiSuccess(r, "获取" + name + "失败");
+
+            if (r.getData().isJsonNull()) {
+                return null;
+            }
+
             final var data = r.getData().getAsJsonObject();
 
-            return GSON.fromJson(data, UserExtended.class);
+            return GSON.fromJson(data, clazz);
         } catch (IOException | InterruptedException e) {
             throw requestFailure(e);
         }
     }
 
+    public static ReplayInfo getReplayInfo(String scoreId) {
+        return getRaw("/scores/" + scoreId + "/replay/info", ReplayInfo.class, "回放信息");
+    }
+
     public static UserHistory getUserHistory(long uid, int days) {
-        try {
-            HttpRequest request = requestBuilder()
-                    .uri(URI.create(ENDPOINT + "/users/" + uid + "/history?days=" + days))
-                    .header("Accept", "application/json")
-                    .GET()
-                    .build();
-
-            final HttpResponse<String> send = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
-
-            if (send.statusCode() != 200) {
-                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取用户历史失败");
-            }
-
-            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
-            ApiUtil.ensureApiSuccess(r, "获取用户历史失败");
-            final var data = r.getData().getAsJsonObject();
-
-            return GSON.fromJson(data, UserHistory.class);
-        } catch (IOException | InterruptedException e) {
-            throw requestFailure(e);
-        }
+        return getRaw("/users/" + uid + "/history?days=" + days, UserHistory.class, "用户历史");
     }
 
     @SuppressWarnings("unused")
@@ -388,47 +379,11 @@ public class OstellaApi {
     }
 
     public static Beatmapset getBeatmapsetRaw(long id) {
-        try {
-            var builder = requestBuilder()
-                    .uri(URI.create(ENDPOINT + "/beatmapsets/" + id))
-                    .header("Accept", "application/json");
-
-            final HttpResponse<String> send = CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-
-            if (send.statusCode() != 200) {
-                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取谱面集失败");
-            }
-
-            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
-            ApiUtil.ensureApiSuccess(r, "获取谱面集失败");
-            final JsonObject data = r.getData().getAsJsonObject();
-
-            return GSON.fromJson(data, Beatmapset.class);
-        } catch (IOException | InterruptedException e) {
-            throw requestFailure(e);
-        }
+        return getRaw("/beatmapsets/" + id, Beatmapset.class, "谱面集");
     }
 
     public static Score getScoreRaw(long id) {
-        try {
-            var builder = requestBuilder()
-                    .uri(URI.create(ENDPOINT + "/scores/" + id))
-                    .header("Accept", "application/json");
-
-            final HttpResponse<String> send = CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-
-            if (send.statusCode() != 200) {
-                throw ApiUtil.parseHttpError(send.body(), send.statusCode(), "获取成绩失败");
-            }
-
-            final RawResponse r = GSON.fromJson(send.body(), RawResponse.class);
-            ApiUtil.ensureApiSuccess(r, "获取成绩失败");
-            final JsonObject data = r.getData().getAsJsonObject();
-
-            return GSON.fromJson(data, Score.class);
-        } catch (IOException | InterruptedException e) {
-            throw requestFailure(e);
-        }
+        return getRaw("/scores/" + id, Score.class, "成绩信息");
     }
 
     public static void removeScore(long scoreId, Long userId) {
@@ -1281,6 +1236,9 @@ public class OstellaApi {
             Thread.currentThread().interrupt();
         }
         return new RuntimeException(exception);
+    }
+
+    public record PpCalculator(int id, String name, String description, String date, String commit) {
     }
 
     public record UserHistory(UserExtended user, List<UserStatRecord> history) {

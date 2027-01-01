@@ -233,6 +233,7 @@ public class Router {
                 .register(scoreCommands::handleSnapshot, "snap", "snapshot")
                 .register(scoreCommands::handleReplayClip, "rep")
                 .register(replayCommands::handleReplayRender, "r")
+                .register(replayCommands::handleReplayInfo, "rinfo")
                 .register(replayCommands::handleReplaySkins, "rskin")
                 .register(replayCommands::handleReplayConfig, "rconfig")
                 .register(replayCommands::handleShowcaseRender, "rsc")

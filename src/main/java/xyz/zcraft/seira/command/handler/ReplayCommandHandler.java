@@ -13,12 +13,12 @@ import xyz.zcraft.seira.db.UserSettingStore;
 import xyz.zcraft.seira.db.UserSettingStore.UserSetting;
 import xyz.zcraft.seira.util.TimeDurationParser;
 
+import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Predicate;
 
-import static xyz.zcraft.seira.command.reply.ReplyFactory.at;
-import static xyz.zcraft.seira.command.reply.ReplyFactory.cmd;
+import static xyz.zcraft.seira.command.reply.ReplyFactory.*;
 
 public final class ReplayCommandHandler {
     private final Resolver resolver;
@@ -178,6 +178,47 @@ public final class ReplayCommandHandler {
             ctx.sendReply(replyFactory.replayMessage(ctx, task));
 
             taskCoordinator.finishReplay(ctx, task);
+        }
+    }
+
+    public void handleReplayInfo(Context ctx) {
+        var target = ctx.argumentCount() == 0 || TimeDurationParser.isTimeRange(ctx.argument(0))
+                ? TargetInput.memory() : TargetInput.readScoreTarget(ctx.args());
+        var remembered = history.get(ctx);
+        if ((target.kind() == TargetInput.Kind.MEMORY && remembered == null)
+                || ctx.argumentCount() - target.consumedArgs() > 1) {
+            ctx.sendReply(PendingMessage.ofMarkdownRaw(at(ctx) + CommandUsage.R));
+            return;
+        }
+
+        try (var _ = taskCoordinator.beginRequest(ctx, "Replay Info", true)) {
+            var ids = targets.score(ctx, target, remembered);
+            var replayInfo = OstellaApi.getReplayInfo(ids.scoreId());
+            history.remember(ctx, ids);
+
+            if (replayInfo == null) {
+                ctx.sendReply(at(ctx) + "此回放没有可用的额外信息喵。");
+                return;
+            }
+
+            var sb = new StringBuilder(at(ctx));
+
+            sb.append("%s 的回放信息：\n".formatted(s(ids.scoreId())));
+            sb.append("> - 客户端版本: %s\n".formatted(replayInfo.clientVersion()));
+
+            sb.append("> - 暂停位置: ");
+            if (replayInfo.pauses() == null || replayInfo.pauses().isEmpty()) {
+                sb.append("(无暂停)");
+            } else {
+                sb.append("(%d 次)\n> ".formatted(replayInfo.pauses().size()));
+                for (Long pauseMills : replayInfo.pauses()) {
+                    final Duration loc = Duration.ofMillis(pauseMills);
+                    sb.append("%02d:%02d ".formatted(loc.toMinutes(), loc.toSecondsPart()));
+                }
+            }
+            sb.append("\n");
+
+            ctx.sendReply(sb.toString().trim());
         }
     }
 
