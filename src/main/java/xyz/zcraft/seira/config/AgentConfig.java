@@ -16,7 +16,8 @@ public record AgentConfig(
         AgentProxyConfig proxy,
         LLMSettings settings,
         Usages usages,
-        Context context
+        Context context,
+        Memory memory
 ) {
     public AgentConfig {
         if (timeoutSeconds == null) timeoutSeconds = 120;
@@ -31,7 +32,40 @@ public record AgentConfig(
         int output = settings == null || settings.maxOutputTokens() == null ? 0 : settings.maxOutputTokens();
         if (output >= context.windowTokens())
             throw new IllegalArgumentException("agent.settings.maxOutputTokens exceeds context window");
-        if (modelRoutes == null) modelRoutes = new ModelRoutes(null, null);
+        if (modelRoutes == null) modelRoutes = new ModelRoutes(null, null, null, null);
+    }
+
+    public record Memory(boolean enabled, String database, String fallbackEmbedding, String fallbackRerank,
+                         Boolean autoRecall, Integer recallLimit, Integer recallMaxTokens, Integer recallTimeoutSeconds,
+                         Integer embeddingBatchSize, Integer embeddingTimeoutSeconds, Boolean rerankEnabled,
+                         Integer rerankCandidates, Integer rerankTimeoutSeconds, Boolean historyEnabled,
+                         Boolean historyEmbedding, Integer historyRetentionDays, Integer chunkMessages,
+                         Integer chunkMaxChars, Integer chunkOverlap, Integer chunkIdleSeconds) {
+        public Memory {
+            if (database == null || database.isBlank()) database = "data/agent.db";
+            if (autoRecall == null) autoRecall = true;
+            if (recallLimit == null) recallLimit = 5;
+            if (recallMaxTokens == null) recallMaxTokens = 1024;
+            if (recallTimeoutSeconds == null) recallTimeoutSeconds = 3;
+            if (embeddingBatchSize == null) embeddingBatchSize = 16;
+            if (embeddingTimeoutSeconds == null) embeddingTimeoutSeconds = 30;
+            if (rerankEnabled == null) rerankEnabled = true;
+            if (rerankCandidates == null) rerankCandidates = 20;
+            if (rerankTimeoutSeconds == null) rerankTimeoutSeconds = 10;
+            if (historyEnabled == null) historyEnabled = true;
+            if (historyEmbedding == null) historyEmbedding = true;
+            if (historyRetentionDays == null) historyRetentionDays = 0;
+            if (chunkMessages == null) chunkMessages = 10;
+            if (chunkMaxChars == null) chunkMaxChars = 1200;
+            if (chunkOverlap == null) chunkOverlap = Math.min(2, chunkMessages - 1);
+            if (chunkIdleSeconds == null) chunkIdleSeconds = 300;
+            if (recallLimit < 1 || recallLimit > 20 || recallMaxTokens < 32 || recallMaxTokens > 8192
+                    || recallTimeoutSeconds < 1 || embeddingBatchSize < 1 || embeddingBatchSize > 128
+                    || embeddingTimeoutSeconds < 1 || rerankTimeoutSeconds < 1 || rerankCandidates < 1
+                    || rerankCandidates > 100 || historyRetentionDays < 0 || chunkMessages < 1 || chunkMessages > 100
+                    || chunkMaxChars < 64 || chunkOverlap < 0 || chunkOverlap >= chunkMessages || chunkIdleSeconds < 1)
+                throw new IllegalArgumentException("Invalid agent.memory configuration");
+        }
     }
 
     public record Context(Integer windowTokens, Boolean autoCompact, Double thresholdRatio, Integer headroomTokens,
@@ -74,8 +108,10 @@ public record AgentConfig(
         }
     }
 
-    public record ModelRoutes(String image, String edit) {
+    public record ModelRoutes(String image, String edit, String embedding, String rerank) {
         public ModelRoutes {
+            if (embedding == null || embedding.isBlank()) embedding = "/embeddings";
+            if (rerank == null || rerank.isBlank()) rerank = "/rerank";
             image = route(image, "image", "/images/generations");
             edit = route(edit, "edit", "/images/edits");
         }
@@ -96,6 +132,7 @@ public record AgentConfig(
             String image,
             String edit,
             String embedding,
+            String rerank,
             String compact
     ) {
     }

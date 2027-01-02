@@ -24,6 +24,10 @@ public final class ConversationStore {
         return directory.resolve(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)) + extension);
     }
 
+    Path journal(String id) {
+        return file(id, ".jsonl");
+    }
+
     Saved load(String id) throws IOException {
         Path path = file(id, ".json");
         if (!Files.exists(path)) return new Saved(Map.of(), new ChatContext(null, List.of(), 0, null, 1));

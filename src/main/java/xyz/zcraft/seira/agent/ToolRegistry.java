@@ -149,6 +149,10 @@ public final class ToolRegistry implements AutoCloseable {
         return Collections.unmodifiableMap(result);
     }
 
+    private static boolean privateTool(String name) {
+        return name.endsWith("_memory") || name.equals("search_chat_history") || name.equals("get_message_context");
+    }
+
     AgentInput.ToolResult execute(ChatCompletionsClient.ToolCall call, Map<String, Tool> snapshot,
                                   ToolContext toolContext, UUID sessionUuid) {
         AgentInput.ToolResult result;
@@ -158,7 +162,7 @@ public final class ToolRegistry implements AutoCloseable {
         final UUID uuid = UUID.randomUUID();
 
         try {
-            requestLogger.debug("SESSION {} TOOL_CALL {} BODY {}", sessionUuid, uuid, call);
+            requestLogger.debug("SESSION {} TOOL_CALL {} BODY {}", sessionUuid, uuid, privateTool(call.name()) ? call.name() : call);
             agentLogger.debug("Session {} calling tool {}", sessionUuid, uuid);
 
             String name = call.name();
@@ -178,7 +182,8 @@ public final class ToolRegistry implements AutoCloseable {
             task = executor.submit(() -> {
                 var images = new ArrayList<String>();
                 var context = new ToolContext(toolContext.conversationId(), toolContext.participants(),
-                        toolContext.aliases(), toolContext.names(), toolContext.notice(), images::add);
+                        toolContext.aliases(), toolContext.names(), toolContext.notice(), images::add,
+                        toolContext.sourceId(), toolContext.groupAdmin());
                 JsonElement output = tool.handler().execute(arguments, context);
                 return new AgentInput.ToolResult(call.id(), output == null ? JsonNull.INSTANCE : output, List.copyOf(images));
             });
@@ -198,7 +203,7 @@ public final class ToolRegistry implements AutoCloseable {
         }
 
         JsonElement output = result.output();
-        requestLogger.debug("SESSION {} TOOL_CALL {} RESULT {}", sessionUuid, uuid, output);
+        requestLogger.debug("SESSION {} TOOL_CALL {} RESULT {}", sessionUuid, uuid, privateTool(call.name()) ? "[omitted]" : output);
 
         org.apache.logging.log4j.LogManager.getLogger(ToolRegistry.class).info(
                 "Agent tool={} conversation={} participants={} durationMs={} error={}",
@@ -225,12 +230,12 @@ public final class ToolRegistry implements AutoCloseable {
             Map<String, String> aliases,
             Map<String, String> names,
             Consumer<PendingMessage> notice,
-            Consumer<String> imageOutput
+            Consumer<String> imageOutput, String sourceId, boolean groupAdmin
     ) {
         ToolContext(String conversationId, Set<String> participants, Map<String, String> aliases,
                     Map<String, String> names, Consumer<PendingMessage> notice) {
             this(conversationId, participants, aliases, names, notice, ignored -> {
-            });
+            }, null, false);
         }
 
         public ToolContext {

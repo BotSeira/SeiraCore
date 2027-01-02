@@ -295,6 +295,14 @@ public final class ConsoleCommandProcessor {
                 return ConsoleResult.failure("Group id " + target + " not a valid id.");
             }
 
+            if ("import-history".equals(option)) {
+                try {
+                    int count = AgentChatHandler.getInstance().importHistory(target);
+                    return ConsoleResult.success("Imported " + count + " legacy messages.");
+                } catch (Exception e) {
+                    return ConsoleResult.failure("History import failed: " + e.getMessage());
+                }
+            }
             if ("on".equalsIgnoreCase(option)) {
                 if (!AiPermission.permits(target))
                     return ConsoleResult.failure("Group is not authorized; use ai <group-id> grant first.");
@@ -312,7 +320,7 @@ public final class ConsoleCommandProcessor {
             }
         }
 
-        return ConsoleResult.failure("Usage: ai reload | ai <group-id> [on|off|grant|revoke]");
+        return ConsoleResult.failure("Usage: ai reload | ai <group-id> [on|off|grant|revoke|import-history]");
     }
 
     private ConsoleResult help(ConsoleInputParser.ParsedInput input) {
@@ -336,7 +344,7 @@ public final class ConsoleCommandProcessor {
                                                          Manage command panels
                       cache <query|delete|get|fetch> <type> <id>
                                                          Inspect/delete cache through oStella and workers
-                      ai <group-id> [on|off|grant|revoke] Manage AI chat permission/status
+                      ai <group-id> [on|off|grant|revoke|import-history] Manage AI chat permission/status
                       gateway <status|reconnect>         Inspect or reconnect the QQ gateway
                       log <show|level>                   Inspect or change the runtime log level
                       inspect                            Show the last dispatched message context
@@ -386,7 +394,7 @@ public final class ConsoleCommandProcessor {
                     query reports presence at oStella and every osuRenderer worker.
                     get includes metadata; fetch populates oStella and downstream workers; delete removes every reachable copy.""";
             case "ai" -> """
-                    ai reload | ai <group-id> [on|off|grant|revoke]
+                    ai reload | ai <group-id> [on|off|grant|revoke|import-history]
                     ai reload
                     Turn on or off AI chat function for specific group.
                     """;

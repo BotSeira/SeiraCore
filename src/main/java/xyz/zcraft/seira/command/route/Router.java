@@ -5,6 +5,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import xyz.zcraft.seira.addpp.AddPpApi;
 import xyz.zcraft.seira.agent.AgentChatHandler;
+import xyz.zcraft.seira.agent.memory.MemoryService;
 import xyz.zcraft.seira.ai.LegacyAiChatHandler;
 import xyz.zcraft.seira.ai.provider.ChatProviders;
 import xyz.zcraft.seira.api.ApiRequestException;
@@ -401,8 +402,17 @@ public class Router {
             final boolean activatedAi = aiChatHandler.enabled(groupId);
 
             var parsed = parseResult.context();
-            boolean contextCommand = parsed != null && "ai".equals(parsed.command()) && parsed.argumentCount() > 0
-                    && Set.of("context", "compact", "reset").contains(parsed.argument(0));
+            boolean contextCommand = parsed != null && ("ai".equals(parsed.command()) || "mcrcon".equals(parsed.command()))
+                    || MemoryService.sensitive(msgToRecord);
+            if (group && activatedAi && !contextCommand) {
+                String body = msgToRecord;
+                if (attachments != null && !attachments.isEmpty()) body += " [附件]";
+                String quote = AgentChatHandler.getRefContent(msgElems);
+                if (quote != null) body += "\n[引用] " + quote;
+                aiChatHandler.recordMessage(groupId, messageId, userId,
+                        groupNickname == null || groupNickname.isBlank() ? nickname : groupNickname,
+                        parseResult.status() == CommandParser.ParseResult.Status.TEXT ? "user" : "command", body, null);
+            }
             if (group && activatedAi && !contextCommand && !(beingAt && parseResult.status() == CommandParser.ParseResult.Status.TEXT)) {
                 aiChatHandler.recordHistory(groupId, messageId, userId, nickname, groupNickname, msgToRecord, attachments, msgElems);
                 legacyAiChatHandler.recordHistory(groupId, nickname, userId, msgToRecord);
@@ -413,16 +423,22 @@ public class Router {
                         targetId, messageId, groupMessage, false, msgIdx
                 );
 
-                if (beingAt && activatedAi) {
+                if (beingAt && activatedAi && !contextCommand) {
                     if (!AiPermission.doUseLegacy()) {
                         aiChatHandler.handleChat(parseResult.context()
-                                .withRecorder(s -> mcMessageService.tryForwardMessage(groupId, "Seira", s, nicks))
+                                .withRecorder(s -> {
+                                    aiChatHandler.recordMessage(groupId, null, null, "Seira", "assistant", s, messageId);
+                                    mcMessageService.tryForwardMessage(groupId, "Seira", s, nicks);
+                                })
                                 .withReplies(replies), msgToRecord, attachments, msgElems);
                     } else {
                         legacyAiChatHandler.handleChat(
                                 parseResult.context()
                                         .withReplies(replies)
-                                        .withRecorder(s -> legacyAiChatHandler.recordHistory(groupId, "Seira(你)", "", s)),
+                                        .withRecorder(s -> {
+                                            aiChatHandler.recordMessage(groupId, null, null, "Seira", "assistant", s, messageId);
+                                            legacyAiChatHandler.recordHistory(groupId, "Seira(你)", "", s);
+                                        }),
                                 msgToRecord,
                                 msgElems
                         );
@@ -446,6 +462,8 @@ public class Router {
             Context context = group && activatedAi && !contextCommand
                     ? command.withRecorder(content -> {
                 try {
+                    if (MemoryService.sensitive(content)) return;
+                    aiChatHandler.recordMessage(groupId, null, null, "Seira", "command_result", content, messageId);
                     aiChatHandler.recordCommandResult(groupId, command.command(), content);
                 } catch (RuntimeException e) {
                     LOG.warn("Failed to record command reply for {}", messageId, e);

@@ -103,8 +103,33 @@ agent:
     vision:
     image:
     edit:
-    embedding:
+    embedding:  # 例如 TJAGI/Qwen3-Embedding
+    rerank:     # 例如 SiliconFlow/Qwen3-Reranker-4B
+  # 以下记忆配置和检索模型在进程启动时读取。旧 JSONL 可在接收新消息前用控制台 ai <群ID> import-history 手动导入。
+  memory:
+    enabled: true  # 仅在已开启 AI 的群生效，缺少 memory 节时不启用
+    database: "data/agent.db"
+    fallbackEmbedding:  # 例如 SiliconFlow/Qwen3-Embedding-4B，须与主模型向量兼容
+    fallbackRerank:     # 例如 SiliconFlow/Qwen3-Reranker-0.6B
+    autoRecall: true
+    recallLimit: 5
+    recallMaxTokens: 1024
+    recallTimeoutSeconds: 3
+    embeddingBatchSize: 16
+    embeddingTimeoutSeconds: 30
+    rerankEnabled: true
+    rerankCandidates: 20
+    rerankTimeoutSeconds: 10
+    historyEnabled: true
+    historyEmbedding: true  # 将聊天片段发送给向量模型
+    historyRetentionDays: 0  # 仅作用于新数据库的聊天历史，0 为不自动清理
+    chunkMessages: 10
+    chunkMaxChars: 1200
+    chunkOverlap: 2
+    chunkIdleSeconds: 300
   modelRoutes:
+    embedding: "/embeddings"
+    rerank: "/rerank"
     image: "/images/generations"
     edit: "/images/edits"
   promptFile: "agent-prompt.md"
