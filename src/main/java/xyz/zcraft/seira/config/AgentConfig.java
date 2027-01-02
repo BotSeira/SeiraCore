@@ -8,7 +8,10 @@ public record AgentConfig(
         ModelRoutes modelRoutes,
         String promptFile,
         String toolsFile,
-        int timeoutSeconds,
+        Integer timeoutSeconds,
+        Integer connectTimeoutSeconds,
+        Integer firstResponseTimeoutSeconds,
+        Integer streamIdleTimeoutSeconds,
         Integer contextThresholdTokens,
         AgentProxyConfig proxy,
         LLMSettings settings,
@@ -16,6 +19,12 @@ public record AgentConfig(
         Context context
 ) {
     public AgentConfig {
+        if (timeoutSeconds == null) timeoutSeconds = 120;
+        if (connectTimeoutSeconds == null) connectTimeoutSeconds = timeoutSeconds;
+        if (firstResponseTimeoutSeconds == null) firstResponseTimeoutSeconds = timeoutSeconds;
+        if (streamIdleTimeoutSeconds == null) streamIdleTimeoutSeconds = timeoutSeconds;
+        if (timeoutSeconds <= 0 || connectTimeoutSeconds <= 0 || firstResponseTimeoutSeconds <= 0 || streamIdleTimeoutSeconds <= 0)
+            throw new IllegalArgumentException("Agent timeouts must be positive");
         if (contextThresholdTokens != null && contextThresholdTokens < 1024)
             throw new IllegalArgumentException("agent.contextThresholdTokens must be at least 1024");
         if (context == null) context = Context.defaults(contextThresholdTokens);
@@ -27,7 +36,8 @@ public record AgentConfig(
 
     public record Context(Integer windowTokens, Boolean autoCompact, Double thresholdRatio, Integer headroomTokens,
                           Integer retainTokens, Integer summaryMaxTokens, Integer maxToolResultTokens,
-                          Integer overflowRetries) {
+                          Integer overflowRetries, Integer toolBatchThresholdTokens, Integer toolBatchTargetTokens,
+                          Integer summaryChunkTokens) {
         public Context {
             if (windowTokens == null) windowTokens = 131072;
             if (autoCompact == null) autoCompact = true;
@@ -41,15 +51,21 @@ public record AgentConfig(
             if (summaryMaxTokens == null) summaryMaxTokens = Math.min(4096, threshold / 4);
             if (maxToolResultTokens == null) maxToolResultTokens = Math.min(8192, threshold / 2);
             if (overflowRetries == null) overflowRetries = 2;
+            if (toolBatchThresholdTokens == null) toolBatchThresholdTokens = Math.min(65536, threshold / 2);
+            if (toolBatchTargetTokens == null) toolBatchTargetTokens = toolBatchThresholdTokens / 2;
+            if (summaryChunkTokens == null) summaryChunkTokens = Math.min(65536, threshold);
+            if (toolBatchTargetTokens < 64 || toolBatchTargetTokens >= toolBatchThresholdTokens || summaryChunkTokens < 256)
+                throw new IllegalArgumentException("Invalid agent.context tool batch or summary chunk budget");
             if (threshold < 1024 || retainTokens < 0 || summaryMaxTokens < 64
                     || retainTokens >= threshold - summaryMaxTokens || maxToolResultTokens < 64 || overflowRetries < 0)
                 throw new IllegalArgumentException("Invalid agent.context retention, summary, tool or retry budget");
         }
 
         static Context defaults(Integer legacyThreshold) {
-            if (legacyThreshold == null) return new Context(null, null, null, null, null, null, null, null);
+            if (legacyThreshold == null)
+                return new Context(null, null, null, null, null, null, null, null, null, null, null);
             int window = Math.max(131072, Math.addExact(legacyThreshold, 16384));
-            return new Context(window, true, 1.0, window - legacyThreshold, null, null, null, null);
+            return new Context(window, true, 1.0, window - legacyThreshold, null, null, null, null, null, null, null);
         }
 
         public int threshold(Integer output) {

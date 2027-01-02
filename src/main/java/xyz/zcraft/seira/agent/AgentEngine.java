@@ -242,13 +242,21 @@ public final class AgentEngine implements AutoCloseable {
                 工具结果：%,d
                 合计：%,d / %,d tokens（%.1f%%）
                 自动压缩：%s
-                累计压缩：%d 次
-                排队消息：%d 条%s""".formatted(
+                历史消息：%,d 条
+                工具整理：%s，已整理 %d 次
+                累计压缩：%d 次，共 %d 个分块，降级 %d 次
+                排队消息：%d 条%s
+                
+                %s""".formatted(
                 usage.adjusted(usage.system()), usage.adjusted(usage.tools()), usage.adjusted(usage.summary()),
                 usage.adjusted(usage.messages()), usage.adjusted(usage.results()), usage.total(), model.context().windowTokens(),
                 100.0 * usage.total() / model.context().windowTokens(),
                 model.context().autoCompact() ? "%,d tokens".formatted(model.threshold()) : "关闭",
-                chat.compactions(), queued, running ? "（任务进行中）" : "");
+                chat.history().size(), model.context().autoCompact()
+                        ? "%,d → %,d tokens（原始估算）".formatted(model.context().toolBatchThresholdTokens(),
+                        model.context().toolBatchTargetTokens()) : "关闭",
+                chat.toolBatches, chat.compactions(), chat.summaryChunks, chat.fallbacks, queued,
+                running ? "（任务进行中）" : "", chat.lastRequest == null ? "暂无已保存请求统计" : chat.lastRequest.report());
     }
 
     String compact(String id) throws InterruptedException {
@@ -264,8 +272,9 @@ public final class AgentEngine implements AutoCloseable {
             var model = client.selection();
             var chat = session.context.copy();
             var uuid = UUID.randomUUID();
+            chat.batchTools(model.context(), chat.history().size(), true);
             var usage = chat.usage("", new JsonArray(), model.models().chat());
-            boolean changed = chat.compact(model, usage, ChatContext.Trigger.MANUAL, chat.history().size(), Set.of(),
+            boolean changed = chat.compact(model, usage, ChatContext.Trigger.MANUAL, chat.history().size(),
                     (system, source) -> client.summarize(model, system, source, uuid));
             if (!changed) return "本群暂无可压缩的对话喵。";
             if (!allowed.test(id)) return "本群 AI 对话已关闭，未保存压缩结果喵。";
@@ -297,7 +306,6 @@ public final class AgentEngine implements AutoCloseable {
         int rounds = 0;
         var chat = session.context.copy();
         var turn = new ArrayList<JsonObject>();
-        Set<JsonObject> pinned = Collections.newSetFromMap(new IdentityHashMap<>());
         var executed = new HashMap<ChatCompletionsClient.ToolCall, AgentInput.ToolResult>();
         Set<String> authors = new HashSet<>();
 
@@ -344,17 +352,11 @@ public final class AgentEngine implements AutoCloseable {
 
                 var model = client.selection();
                 int start = chat.history().size();
-                boolean hasResults = input.getFirst() instanceof AgentInput.ToolResult;
                 AgentInput.append(chat.history(), input);
                 input.clear();
-                var added = chat.history().subList(start, chat.history().size());
-                turn.addAll(added);
-                for (var item : added) {
-                    if ("user".equals(item.get("role").getAsString()) && !ChatContext.toolImages(item))
-                        pinned.add(item);
-                }
-                int unread = added.size() + (hasResults ? 1 : 0);
-                chat.trimResults(model.context().maxToolResultTokens());
+                turn.addAll(chat.history().subList(start, chat.history().size()));
+                chat.trimResults(start, model.context().maxToolResultTokens());
+                if (rounds == 1) chat.batchTools(model.context(), start, false);
 
                 var delivered = new AtomicBoolean();
                 Consumer<String> listener = text -> {
@@ -365,8 +367,10 @@ public final class AgentEngine implements AutoCloseable {
                 String prompt = instructions.get();
                 ChatContext.Summarizer summarize = (system, source) -> client.summarize(model, system, source, sessionUuid);
                 String name = model.models().chat();
-                chat.compact(model, chat.usage(prompt, definitions, name), ChatContext.Trigger.AUTO,
-                        chat.history().size() - unread, pinned, summarize);
+                if (chat.fallbacks == session.context.fallbacks) {
+                    chat.compact(model, chat.usage(prompt, definitions, name), ChatContext.Trigger.AUTO,
+                            chat.history().size() - turn.size(), summarize);
+                }
                 ChatCompletionsClient.Response response;
                 int retries = 0;
                 int resultLimit = model.context().maxToolResultTokens();
@@ -375,6 +379,7 @@ public final class AgentEngine implements AutoCloseable {
                     var usage = chat.usage(prompt, definitions, name);
                     try {
                         response = client.create(model, prompt, chat.messages(), definitions, listener, sessionUuid);
+                        chat.lastRequest = response.stats();
                         chat.calibrate(name, usage, response.promptTokens());
                         break;
                     } catch (IOException error) {
@@ -383,9 +388,10 @@ public final class AgentEngine implements AutoCloseable {
                                 && retries < model.context().overflowRetries()) {
                             retries++;
                             resultLimit = Math.max(64, resultLimit / 2);
-                            chat.trimResults(resultLimit);
-                            if (chat.compact(model, usage, ChatContext.Trigger.OVERFLOW, chat.history().size() - unread,
-                                    pinned, summarize) || chat.usage(prompt, definitions, name).raw() < usage.raw())
+                            int end = chat.history().size() - turn.size();
+                            if (chat.batchTools(model.context(), end, true)
+                                    || chat.compact(model, usage, ChatContext.Trigger.OVERFLOW, end, summarize)
+                                    || chat.trimResults(end, resultLimit))
                                 continue;
                         }
                         if ((error instanceof HttpTimeoutException || error.getMessage() != null
@@ -417,7 +423,6 @@ public final class AgentEngine implements AutoCloseable {
                     session.context = chat;
                     chat = chat.copy();
                     turn.clear();
-                    pinned.clear();
                     rounds = 0;
                     executed.clear();
                     authors.clear();

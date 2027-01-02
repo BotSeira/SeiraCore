@@ -109,7 +109,10 @@ agent:
     edit: "/images/edits"
   promptFile: "agent-prompt.md"
   toolsFile: "agent-tools.yml"
-  timeoutSeconds: 120
+  timeoutSeconds: 120  # 其他工具及下列未配置项的默认超时（秒）
+  connectTimeoutSeconds: 30  # Chat Completions 新建连接
+  firstResponseTimeoutSeconds: 600  # 从发送到首个 SSE 数据事件，包含建连时间
+  streamIdleTimeoutSeconds: 120  # 首次响应后单次读取的最长等待时间
   context:
     windowTokens: 131072  # 根据实际聊天模型设置
     autoCompact: true
@@ -118,6 +121,9 @@ agent:
     retainTokens: 24576   # 压缩时优先保留的近期原始消息预算
     summaryMaxTokens: 4096
     maxToolResultTokens: 8192
+    toolBatchThresholdTokens: 65536  # 已完成任务的工具结果累计到此值时批量整理
+    toolBatchTargetTokens: 32768     # 整理后的目标预算，保留调用关系和近期结果
+    summaryChunkTokens: 65536       # 单次摘要读取的历史分块上限（估算）
     overflowRetries: 2    # 网关明确报告上下文溢出后的重试次数
   proxy:
     enabled: false

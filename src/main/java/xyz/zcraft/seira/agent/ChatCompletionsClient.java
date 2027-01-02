@@ -13,16 +13,10 @@ import java.io.*;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.net.http.HttpTimeoutException;
+import java.net.http.*;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.TreeMap;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -42,7 +36,8 @@ public final class ChatCompletionsClient {
     private final HttpClient client;
     private final URI endpoint;
     private final String apiKey;
-    private final Duration timeout;
+    private final Duration firstResponseTimeout;
+    private final Duration streamIdleTimeout;
     private volatile ModelSelection selection;
     private volatile boolean requestUsage = true;
 
@@ -50,17 +45,23 @@ public final class ChatCompletionsClient {
         this.endpoint = URI.create(config.endpoint().replaceAll("/+$", "") + "/chat/completions");
         this.apiKey = config.apiKey();
         reloadModels(config);
-        this.timeout = Duration.ofSeconds(config.timeoutSeconds());
+        this.firstResponseTimeout = Duration.ofSeconds(config.firstResponseTimeoutSeconds());
+        this.streamIdleTimeout = Duration.ofSeconds(config.streamIdleTimeoutSeconds());
         final ProxySelector proxySelector = config.proxy().enabled()
                 ? ProxySelector.of(new InetSocketAddress(config.proxy().host(), config.proxy().port()))
                 : ProxySelector.getDefault();
-        this.client = HttpClient.newBuilder().connectTimeout(timeout).proxy(proxySelector).build();
+        this.client = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(config.connectTimeoutSeconds()))
+                .proxy(proxySelector).build();
     }
 
-    private static InputStream withReadTimeout(InputStream stream, Duration timeout) {
+    private InputStream withReadTimeout(InputStream stream, Timing timing, boolean streaming) {
         return new FilterInputStream(stream) {
             @Override
             public int read(byte @NotNull [] buffer, int offset, int length) throws IOException {
+                boolean first = timing.firstResponseMs == null;
+                long remaining = first ? firstResponseTimeout.toNanos() - timing.elapsed() : streamIdleTimeout.toNanos();
+                if (remaining <= 0) throw firstTimeout(null);
                 var waiting = new AtomicBoolean(true);
                 var deadline = READ_TIMEOUTS.schedule(() -> {
                     if (!waiting.getAndSet(false)) return;
@@ -68,11 +69,14 @@ public final class ChatCompletionsClient {
                         stream.close();
                     } catch (IOException ignored) {
                     }
-                }, timeout.toMillis(), TimeUnit.MILLISECONDS);
+                }, remaining, TimeUnit.NANOSECONDS);
 
                 try {
                     int count = super.read(buffer, offset, length);
-                    if (waiting.getAndSet(false)) return count;
+                    if (waiting.getAndSet(false)) {
+                        if (count > 0 && !streaming) timing.received();
+                        return count;
+                    }
                 } catch (IOException error) {
                     if (waiting.getAndSet(false)) throw error;
                     throw readTimeout(error);
@@ -83,11 +87,27 @@ public final class ChatCompletionsClient {
             }
 
             private HttpTimeoutException readTimeout(IOException cause) {
-                var error = new HttpTimeoutException("Chat Completions stream received no data for " + timeout.toSeconds() + "s");
+                if (timing.firstResponseMs == null) return firstTimeout(cause);
+                var error = new HttpTimeoutException("Chat Completions stream received no data for " + streamIdleTimeout.toSeconds() + "s");
                 error.initCause(cause);
                 return error;
             }
         };
+    }
+
+    private HttpTimeoutException firstTimeout(Throwable cause) {
+        var error = new HttpTimeoutException("Chat Completions received no first response within "
+                + firstResponseTimeout.toSeconds() + "s");
+        error.initCause(cause);
+        return error;
+    }
+
+    String summarize(ModelSelection model, String prompt, String source, UUID session) throws IOException, InterruptedException {
+        String name = model.models().compact();
+        if (name == null || name.isBlank()) name = model.models().chat();
+        return request(name, prompt, List.of(AgentInput.message("user", source)), new JsonArray(),
+                null, model.context().summaryMaxTokens(), ignored -> {
+                }, session).text();
     }
 
     private static String readBody(BufferedReader reader) throws IOException {
@@ -109,25 +129,23 @@ public final class ChatCompletionsClient {
         selection = new ModelSelection(config.models(), config.modelRoutes(), config.context(), config.settings());
     }
 
-    String summarize(ModelSelection model, String prompt, String source, UUID session) throws IOException, InterruptedException {
-        String name = model.models().compact();
-        if (name == null || name.isBlank()) name = model.models().chat();
-        return request(name, prompt, List.of(AgentInput.message("user", source)), new JsonArray(),
-                null, model.context().summaryMaxTokens(), ignored -> {
-                }, session, false).text();
-    }
-
     Response create(ModelSelection model, String instructions, List<JsonObject> input, JsonArray tools,
                     Consumer<String> onMessage, UUID sessionUuid) throws IOException, InterruptedException {
+        return request(model.models().chat(), instructions, input, tools, model.settings(), model.outputLimit(),
+                onMessage, sessionUuid);
+    }
+
+    private Response request(String model, String instructions, List<JsonObject> input, JsonArray tools,
+                             LLMSettings settings, Integer outputLimit, Consumer<String> onMessage,
+                             UUID sessionUuid) throws IOException, InterruptedException {
+        boolean usage = requestUsage;
         try {
-            return request(model.models().chat(), instructions, input, tools, model.settings(), model.outputLimit(),
-                    onMessage, sessionUuid, requestUsage);
+            return request(model, instructions, input, tools, settings, outputLimit, onMessage, sessionUuid, usage);
         } catch (ResponseException e) {
-            if (!e.getMessage().startsWith("Chat Completions HTTP 4") || !e.getMessage().contains("stream_options"))
+            if (!usage || !e.getMessage().startsWith("Chat Completions HTTP 4") || !e.getMessage().contains("stream_options"))
                 throw e;
             requestUsage = false;
-            return request(model.models().chat(), instructions, input, tools, model.settings(), model.outputLimit(),
-                    onMessage, sessionUuid, false);
+            return request(model, instructions, input, tools, settings, outputLimit, onMessage, sessionUuid, false);
         }
     }
 
@@ -160,35 +178,57 @@ public final class ChatCompletionsClient {
         requestLogger.debug("SESSION {} REQUEST {} model={} messages={} tools={}", sessionUuid, requestUuid,
                 model, input.size(), tools.size());
 
-        HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(timeout)
+        HttpRequest request = HttpRequest.newBuilder(endpoint)
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
 
+        var timing = new Timing();
+        var output = new Output(onMessage, timing);
+        String status = "failed";
+        try {
+            var result = exchange(request, timing, output, usage);
+            status = "ok";
+            return result;
+        } catch (HttpConnectTimeoutException e) {
+            status = "connect_timeout";
+            throw e;
+        } catch (HttpTimeoutException e) {
+            status = timing.firstResponseMs == null ? "first_response_timeout" : "stream_idle_timeout";
+            throw e;
+        } finally {
+            requestLogger.debug("SESSION {} REQUEST {} status={} headersMs={} firstResponseMs={} elapsedMs={} {}",
+                    sessionUuid, requestUuid, status, timing.headersMs, timing.firstResponseMs,
+                    TimeUnit.NANOSECONDS.toMillis(timing.elapsed()), output.usage);
+        }
+    }
+
+    private Response exchange(HttpRequest request, Timing timing, Output output, boolean usage)
+            throws IOException, InterruptedException {
         var pending = client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
         HttpResponse<InputStream> response;
-
         try {
-            response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (Exception e) {
+            response = pending.get(firstResponseTimeout.toNanos() - timing.elapsed(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
             pending.cancel(true);
-            if (e instanceof TimeoutException
-                    || (e instanceof ExecutionException failure && failure.getCause() instanceof HttpTimeoutException)) {
-                var error = new HttpTimeoutException("Chat Completions gateway did not send HTTP headers within " + timeout.toSeconds() + "s");
-                error.initCause(e);
-                throw error;
-            }
-            if (e instanceof InterruptedException interrupted) throw interrupted;
+            throw firstTimeout(e);
+        } catch (InterruptedException e) {
+            pending.cancel(true);
+            throw e;
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof IOException io) throw io;
             throw new IOException("Chat Completions request failed", e.getCause());
         }
-
-        try (var reader = new BufferedReader(new InputStreamReader(withReadTimeout(response.body(), timeout), StandardCharsets.UTF_8))) {
-            if (response.statusCode() / 100 != 2) {
+        timing.headersMs = TimeUnit.NANOSECONDS.toMillis(timing.elapsed());
+        boolean success = response.statusCode() / 100 == 2;
+        boolean streaming = success && !response.headers().firstValue("Content-Type").orElse("").contains("application/json");
+        var stream = withReadTimeout(response.body(), timing, streaming);
+        try (var reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+            if (!success) {
                 throw new ResponseException("Chat Completions HTTP " + response.statusCode() + " " + readBody(reader));
             }
-            var output = new Output(onMessage);
-            if (response.headers().firstValue("Content-Type").orElse("").contains("application/json")) {
+            if (!streaming) {
                 output.accept(JsonParser.parseString(readBody(reader)).getAsJsonObject());
                 return output.finish();
             }
@@ -198,11 +238,26 @@ public final class ChatCompletionsClient {
                 String data = line.substring(5).strip();
                 if (data.equals("[DONE]")) return output.finish();
                 if (data.isEmpty()) continue;
+                timing.received();
                 output.accept(JsonParser.parseString(data).getAsJsonObject());
-                if (output.finished && (!usage || output.promptTokens > 0)) return output.finish();
+                if (output.finished && (!usage || output.usage.prompt != null)) return output.finish();
             }
             if (output.finished) return output.finish();
             throw new IOException("Chat Completions stream ended without completion");
+        }
+    }
+
+    private static final class Timing {
+        final long start = System.nanoTime();
+        Long headersMs;
+        Long firstResponseMs;
+
+        long elapsed() {
+            return System.nanoTime() - start;
+        }
+
+        void received() {
+            if (firstResponseMs == null) firstResponseMs = TimeUnit.NANOSECONDS.toMillis(elapsed());
         }
     }
 
@@ -220,7 +275,27 @@ public final class ChatCompletionsClient {
     record ToolCall(String id, String name, String arguments) {
     }
 
-    record Response(String text, String reasoning, List<ToolCall> calls, int promptTokens) {
+    record RequestStats(Integer prompt, Integer completion, Integer cached, Long firstResponseMs, long elapsedMs) {
+        String report() {
+            String cache = prompt != null && cached != null && cached <= prompt && prompt > 0
+                    ? "%,d（%.2f%%），未命中 %,d".formatted(cached, 100.0 * cached / prompt, prompt - cached)
+                    : "未知";
+            return """
+                    最近一次已保存的对话请求
+                    输入 %s，输出 %s tokens
+                    缓存命中：%s
+                    首次响应 %s，总耗时 %.2f s""".formatted(
+                    prompt == null ? "未知" : "%,d".formatted(prompt),
+                    completion == null ? "未知" : "%,d".formatted(completion), cache,
+                    firstResponseMs == null ? "未知" : "%.2f s".formatted(firstResponseMs / 1000.0), elapsedMs / 1000.0);
+        }
+    }
+
+    record Response(String text, String reasoning, List<ToolCall> calls, RequestStats stats) {
+        int promptTokens() {
+            return stats.prompt() == null ? 0 : stats.prompt();
+        }
+
         JsonObject message() {
             var message = AgentInput.message("assistant", text);
             if (!calls.isEmpty()) {
@@ -262,23 +337,70 @@ public final class ChatCompletionsClient {
         String id = "";
     }
 
+    static final class Usage {
+        private Integer prompt;
+        private Integer completion;
+        private Integer total;
+        private Integer cached;
+        private Integer missed;
+
+        private static Integer count(JsonObject json, String key, Integer previous) {
+            var value = json.get(key);
+            if (value == null || !value.isJsonPrimitive()) return previous;
+            try {
+                int n = Integer.parseInt(value.getAsString());
+                return n >= 0 ? n : previous;
+            } catch (NumberFormatException ignored) {
+                return previous;
+            }
+        }
+
+        void update(JsonObject json) {
+            prompt = count(json, "prompt_tokens", prompt);
+            completion = count(json, "completion_tokens", completion);
+            total = count(json, "total_tokens", total);
+            cached = count(json, "prompt_cache_hit_tokens", cached);
+            missed = count(json, "prompt_cache_miss_tokens", missed);
+            if (json.has("prompt_tokens_details") && json.get("prompt_tokens_details").isJsonObject())
+                cached = count(json.getAsJsonObject("prompt_tokens_details"), "cached_tokens", cached);
+        }
+
+        Integer hits() {
+            if (cached == null && prompt != null && missed != null && missed <= prompt) return prompt - missed;
+            return cached;
+        }
+
+        @Override
+        public String toString() {
+            Integer hits = hits();
+            Integer sum = total;
+            if (sum == null && prompt != null && completion != null) sum = prompt + completion;
+            String rate = prompt != null && prompt > 0 && hits != null && hits <= prompt
+                    ? String.format(Locale.ROOT, "%.2f%%", 100.0 * hits / prompt) : "n/a";
+            return "promptTokens=" + prompt + " completionTokens=" + completion + " totalTokens=" + sum
+                    + " cachedTokens=" + hits + " cacheHitRate=" + rate;
+        }
+    }
+
     static final class Output {
         private final MessageBuffer messages;
         private final StringBuilder text = new StringBuilder();
         private final StringBuilder reasoning = new StringBuilder();
         private final TreeMap<Integer, PartialCall> calls = new TreeMap<>();
         private boolean finished;
-        private int promptTokens;
+        final Usage usage = new Usage();
 
-        Output(Consumer<String> listener) {
+        private final Timing timing;
+
+        Output(Consumer<String> listener, Timing timing) {
+            this.timing = timing;
             messages = new MessageBuffer(listener);
         }
 
         void accept(JsonObject event) throws IOException {
             if (event.has("error") && !event.get("error").isJsonNull()) throw new ResponseException(event.toString());
             if (event.has("usage") && event.get("usage").isJsonObject()) {
-                var tokens = event.getAsJsonObject("usage").get("prompt_tokens");
-                if (tokens != null && tokens.isJsonPrimitive()) promptTokens = tokens.getAsInt();
+                usage.update(event.getAsJsonObject("usage"));
             }
             var choices = event.getAsJsonArray("choices");
             if (choices == null || choices.isEmpty()) return;
@@ -322,7 +444,9 @@ public final class ChatCompletionsClient {
             }
             if (result.isEmpty() && text.toString().isBlank()) throw new IOException("Empty chat completion");
             messages.finish();
-            return new Response(text.toString(), reasoning.toString(), List.copyOf(result), promptTokens);
+            var stats = new RequestStats(usage.prompt, usage.completion, usage.hits(), timing.firstResponseMs,
+                    TimeUnit.NANOSECONDS.toMillis(timing.elapsed()));
+            return new Response(text.toString(), reasoning.toString(), List.copyOf(result), stats);
         }
     }
 

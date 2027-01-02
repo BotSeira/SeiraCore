@@ -42,6 +42,10 @@ public final class ConversationStore {
                 root.has("compactions") ? root.get("compactions").getAsInt() : 0,
                 root.has("measuredModel") ? root.get("measuredModel").getAsString() : null,
                 root.has("scale") ? root.get("scale").getAsDouble() : 1);
+        if (root.has("toolBatches")) chat.toolBatches = root.get("toolBatches").getAsInt();
+        if (root.has("summaryChunks")) chat.summaryChunks = root.get("summaryChunks").getAsInt();
+        if (root.has("fallbacks")) chat.fallbacks = root.get("fallbacks").getAsInt();
+        chat.lastRequest = GSON.fromJson(root.get("lastRequest"), ChatCompletionsClient.RequestStats.class);
         return new Saved(participants, chat);
     }
 
@@ -75,6 +79,10 @@ public final class ConversationStore {
         root.addProperty("conversationId", id);
         if (chat.summary() != null) root.addProperty("summary", chat.summary());
         root.addProperty("compactions", chat.compactions());
+        root.addProperty("toolBatches", chat.toolBatches);
+        root.addProperty("summaryChunks", chat.summaryChunks);
+        root.addProperty("fallbacks", chat.fallbacks);
+        if (chat.lastRequest != null) root.add("lastRequest", GSON.toJsonTree(chat.lastRequest));
         if (chat.measuredModel() != null) {
             root.addProperty("measuredModel", chat.measuredModel());
             root.addProperty("scale", chat.scale());
